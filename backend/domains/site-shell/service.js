@@ -1,17 +1,22 @@
 "use strict";
 const invalid = () =>
   Object.assign(new Error("Notifications invalides"), { status: 400 });
+const { dailyDateKey } = require("../../daily-clock");
 async function inbox(db, user, dailyDate) {
   const { day: calendarDay, snapshot } = (
     await db.pool.query(
       "SELECT to_char(timezone('Europe/Paris',NOW()),'YYYY-MM-DD') AS day, clock_timestamp() AS snapshot",
     )
   ).rows[0];
-  const day = dailyDate || calendarDay;
+  const clock = typeof dailyDate === "object" ? dailyDate : {};
+  const day =
+    typeof dailyDate === "string"
+      ? dailyDate
+      : dailyDateKey(new Date(snapshot), clock);
   const status = await db.getDailyUserStatus(user, day);
   const key = `daily:${day}`;
   const reads = await db.pool.query(
-    "SELECT event_key FROM site_notification_reads WHERE user_id=$1 AND event_key=$2",
+    "SELECT event_key, seen_at FROM site_notification_reads WHERE user_id=$1 AND event_key=$2",
     [user, key],
   );
   const items =
@@ -25,7 +30,12 @@ async function inbox(db, user, dailyDate) {
             detail: `${day.split("-").reverse().join("/")} · ${status?.attempts_count ? "Reprendre la partie" : "À toi de jouer"}`,
             url: "/?view=daily",
             createdAt: snapshot,
-            unread: !reads.rows.length,
+            unread: !reads.rows.some(
+              (row) =>
+                row.event_key === key &&
+                (!row.seen_at ||
+                  dailyDateKey(new Date(row.seen_at), clock) >= day),
+            ),
           },
         ];
   const announcements = (
@@ -145,7 +155,7 @@ async function opened(db, user, body) {
   if (!Number.isFinite(snapshot.getTime()) || snapshot > new Date())
     throw invalid();
   await db.pool.query(
-    "INSERT INTO site_notification_reads(user_id,event_key) SELECT $1,unnest($2::text[]) ON CONFLICT DO NOTHING",
+    "INSERT INTO site_notification_reads(user_id,event_key) SELECT $1,unnest($2::text[]) ON CONFLICT (user_id,event_key) DO UPDATE SET seen_at=NOW()",
     [user, body.keys],
   );
   for (const key of body.keys.filter((k) => k.startsWith("announcement:"))) {

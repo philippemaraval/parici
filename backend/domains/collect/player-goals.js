@@ -115,8 +115,9 @@ async function targetDrawCard(
   originalCard,
   random = Math.random,
 ) {
+  if (random() >= TARGET_CHANCE) return originalCard;
   const goal = await getAlbumGoal({ pool: client }, userId, client);
-  if (!goal || random() >= TARGET_CHANCE) return originalCard;
+  if (!goal) return originalCard;
   // First draw normally, then substitute only within the same displayed rarity.
   // If this rarity has no missing card in the album, keep the original draw.
   const rarity = originalCard.fragments_enabled

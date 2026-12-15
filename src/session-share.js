@@ -104,29 +104,6 @@ export function buildSessionShareText({
   return `${header}\n${resultLine}\n${timeLine}\n\n${grid}\n\nEssaie de faire mieux sur ${host}`;
 }
 
-export async function copySessionShareText(text) {
-  if (navigator.clipboard && window.isSecureContext) {
-    try {
-      await navigator.clipboard.writeText(text);
-      return true;
-    } catch (error) {
-      // fallback below
-    }
-  }
-
-  try {
-    const textarea = document.createElement("textarea");
-    textarea.value = text;
-    document.body.appendChild(textarea);
-    textarea.select();
-    document.execCommand("copy");
-    document.body.removeChild(textarea);
-    return true;
-  } catch (error) {
-    return false;
-  }
-}
-
 export async function shareSessionShareText(text) {
   if (!navigator.share) {
     return false;
@@ -145,3 +122,5 @@ export async function shareSessionShareText(text) {
     return false;
   }
 }
+
+export async function shareSessionImage(text){return window.CaminoResultUI?.shareSessionImage(text)??false;}

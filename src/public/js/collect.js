@@ -1,3 +1,5 @@
+import { createAlbumCardBrowser } from "./album-card-browser.js";
+import { mountResultShare } from './collect-result-share.js';
 import { parseCollectGame } from "../../types/api-boundaries.js";
 import { renderResultProgress } from "./collect-result-view.js";
 import { initCollectReviews } from "./collect-review-view.js";
@@ -38,6 +40,7 @@ import { renderFragmentMosaic } from "./collect-fragment-view.js";
   const isTouchDevice=()=>matchMedia("(pointer: coarse)").matches || navigator.maxTouchPoints>0;
   const visibleLayer=layer=>!layer._isHitArea && !layer._isBusHitArea;
   let answering = false;
+  const ownedNote=document.createElement('small');ownedNote.id='collect-owned-before';ownedNote.hidden=true;document.getElementById('collect-family-label').after(ownedNote);
   let selectionMarker = null;
   const fallbackImage="/apple-touch-icon.png";
   const hintImage=document.getElementById("collect-hint-image");
@@ -45,6 +48,7 @@ import { renderFragmentMosaic } from "./collect-fragment-view.js";
   const questionPanel = document.getElementById("collect-question");
   const exitButton = document.getElementById("collect-exit");
   function leaveMap() {
+    document.getElementById('approved-collect-confirm')?.setAttribute('hidden','');
     resetResultLayout();
     mapReady = false;
     document.body.classList.remove("collect-session-active");
@@ -53,23 +57,13 @@ import { renderFragmentMosaic } from "./collect-fragment-view.js";
     exitButton.hidden = true;
     document.getElementById('collect-visual-hint').hidden=true;
   }
-  exitButton.addEventListener("click", async () => {
-    if(answering)return;
-    if(game&&!game.finished&&!game.review){
-      exitButton.disabled=true;
-      try{await request(`/api/collect/games/${encodeURIComponent(game.gameId)}`,{method:"DELETE"});}
-      catch(error){showError(error.message);exitButton.disabled=false;return;}
-    }
-    if(reviewSession){reviewSession=null;pendingReviewGame=null;document.getElementById("collect-review-progress").hidden=true;els["collect-leaderboard"].hidden=false;}
-    pendingGame=null;
-    gameRequest++; leaveMap(); questionPanel.hidden=true; game=null; selectedAnswer=null;
-    els["collect-next"].hidden=false; els["collect-next"].disabled=false;
-    exitButton.disabled=false;
-    els["collect-game-status"].hidden=false;delete els["collect-game-status"].dataset.outcome;els["collect-game-status"].textContent="Prêt à jouer ?";
-    updateQuotaNotice();
-  });
+  function leaveToHome(){pendingGame=game&&!game.finished?game:pendingGame;leaveMap();questionPanel.hidden=true;location.href='/';}
+  exitButton.textContent='Menu';exitButton.addEventListener('click',()=>document.getElementById('site-menu-toggle')?.click());
+  window.CaminoGameBridge={get running(){return Boolean(game&&!game.finished)||Boolean(pendingGame);},get label(){return 'Collect';},resume(){document.querySelector('[data-panel="play"]').click();void launchCollectExplicit();}};
+  document.addEventListener('click',e=>{const home=e.target.closest('[data-approved-view="home"]');if(home&&game&&!game.finished){e.preventDefault();leaveToHome();}});
+
   const questionExit=document.getElementById("collect-question-exit");
-  questionExit.addEventListener("click",()=>{if(!answering)exitButton.click();});
+  questionExit.addEventListener("click",()=>exitButton.click());
   let quotaTimer = null;
   let quotaExhausted = false;
   let collectionPayload = null;
@@ -106,7 +100,7 @@ import { renderFragmentMosaic } from "./collect-fragment-view.js";
       els['collect-game-status'].textContent='Connecte-toi à Parici pour jouer à Collect.';
     }else if(!game){
       els['collect-next'].hidden=false;els['collect-next'].disabled=false;
-      els['collect-game-status'].textContent='Prêt à jouer ?';
+      els['collect-game-status'].textContent='';
     }
     updateQuotaNotice();
   }
@@ -116,6 +110,8 @@ import { renderFragmentMosaic } from "./collect-fragment-view.js";
   window.visualViewport?.addEventListener('resize', scheduleResultLayout);
 
   function resetResultLayout() {
+    document.body.classList.remove("approved-collect-result");
+    document.getElementById("approved-result-share")?.remove();
     resultLayoutObserver.disconnect();
     cancelAnimationFrame(resultLayoutFrame);
     gameControls.classList.remove('is-result');
@@ -132,6 +128,7 @@ import { renderFragmentMosaic } from "./collect-fragment-view.js";
   }
 
   function scheduleResultLayout() {
+    if(document.body.classList.contains("approved-collect-result"))return;
     cancelAnimationFrame(resultLayoutFrame);
     if (!gameControls.classList.contains('is-result')) return;
     resultLayoutFrame = requestAnimationFrame(() => {
@@ -159,6 +156,7 @@ import { renderFragmentMosaic } from "./collect-fragment-view.js";
   }
 
   function showResultLayout() {
+    document.body.classList.remove('collect-session-active');document.documentElement.classList.remove('collect-map-active');document.body.classList.add('approved-collect-result');els['collect-map'].hidden=true;exitButton.hidden=true;
     gameControls.classList.add('is-result');
     gameControls.scrollTop = 0;
     const visualHint = document.getElementById('collect-visual-hint');
@@ -199,6 +197,7 @@ import { renderFragmentMosaic } from "./collect-fragment-view.js";
     const visible = authenticated && quotaExhausted && !reviewSession
       && (!game || game.finished) && !els['collect-next'].hidden;
     els['collect-quota-notice'].hidden = !visible;
+    if(visible&&!els['collect-quota-notice'].querySelector('[data-quota-countdown]'))els['collect-quota-notice'].innerHTML='<span>Tu peux jouer sans recevoir de carte.</span><span class="collect-quota-next">Prochaine attribution dans <span class="approved-quota-countdown" data-quota-countdown></span>.</span>';
     if(visible)els['collect-next'].setAttribute('aria-describedby','collect-quota-notice');
     else els['collect-next'].removeAttribute('aria-describedby');
     scheduleResultLayout();
@@ -212,6 +211,7 @@ import { renderFragmentMosaic } from "./collect-fragment-view.js";
       quotaExhausted = remaining === 0;
       clearInterval(quotaTimer);
       const drawQuota = () => {
+        const countdown=els['collect-quota-notice'].querySelector('[data-quota-countdown]');if(countdown)countdown.textContent=formatCountdown(nextAt-Date.now());
         const wait = nextAt - Date.now();
         updateQuotaNotice();
         els['collect-quota'].textContent = remaining
@@ -219,7 +219,7 @@ import { renderFragmentMosaic } from "./collect-fragment-view.js";
           : `${quota.limit}/${quota.limit} · ${formatCountdown(wait)}`;
         els['collect-quota'].title = remaining ? `${quota.copies}/${quota.limit} cartes gagnées` : `Prochaine carte dans ${formatCountdown(wait)}`;
         els['collect-quota'].setAttribute('aria-label', els['collect-quota'].title);
-        if(!reviewSession && (!game || game.finished))els['collect-next'].textContent=game?.finished?'Rejouer':remaining?(pendingGame?'Reprendre la partie':'Lancer une partie'):'Continuer à jouer sans carte';
+        if(!reviewSession && (!game || game.finished))els['collect-next'].textContent=game?.finished?'Lieu suivant':pendingGame?'Reprendre la partie':'Lancer une partie';
         if (nextAt && wait <= 0) { clearInterval(quotaTimer); refreshQuota(); }
       };
       drawQuota();
@@ -276,6 +276,11 @@ import { renderFragmentMosaic } from "./collect-fragment-view.js";
     if (document.body.classList.contains('collect-session-active') && event.cancelable) event.preventDefault();
   }, { passive: false });
 
+  const confirmAnswer=document.createElement('button');confirmAnswer.type='button';confirmAnswer.className='btn-primary approved-confirm';confirmAnswer.id='approved-collect-confirm';confirmAnswer.textContent='Valider ce lieu';confirmAnswer.hidden=true;document.getElementById('collect-map-hint').after(confirmAnswer);confirmAnswer.addEventListener('click',submitAnswer);
+  let retryAnswerTimer=null;
+  const answerKey=()=> 'camino_collect_pending_answer_'+(JSON.parse(localStorage.getItem('camino_paris_user')||'{}').username||'guest');
+  function pendingAnswer(){try{const item=JSON.parse(localStorage.getItem(answerKey())||'null');return item&&Date.now()-item.at<86400000?item:null;}catch{return null;}}
+
   function featureAnswer(family, feature) {
     const properties = feature?.properties || {};
     if (family === 'district') return properties.nom_qua || properties.name || null;
@@ -290,26 +295,44 @@ import { renderFragmentMosaic } from "./collect-fragment-view.js";
     return { radius: 8, color: '#fff', weight: 2, fillColor: '#d2463c', fillOpacity: 0.9 };
   }
 
+  function alreadyGuessed(answer) {
+    return (game?.guesses || []).some(guess => guess.answerEntityId === answer);
+  }
+
+  function renderMapGuesses() {
+    const guesses=new Map((game.guesses||[]).map(guess=>[guess.answerEntityId,guess]));
+    const changed=new Set(paintedLayers);
+    for(const answer of [...guesses.keys(),selectedAnswer?.id])for(const item of answerLayers.get(answer)||[])changed.add(item);
+    paintedLayers.clear();
+    changed.forEach(item => {
+      if (!item.setStyle || !visibleLayer(item)) return;
+      const answer = featureAnswer(game.card.family, item.feature);
+      const guess = guesses.get(answer);
+      const color = guess ? (guess.correct ? UI_THEME.mapCorrect : UI_THEME.timerWarn)
+        : answer === selectedAnswer?.id ? UI_THEME.mapPending : null;
+      const style = color
+        ? {color, fillColor:color, weight:8, fillOpacity:0.55, opacity:1}
+        : game.card.family === 'bus'
+          ? {color:'#'+(item.feature?.properties?.color || '049bc5'),weight:3,opacity:0.82}
+          : layerStyle(game.card.family);
+      if (color) {item.__caminoLockedStyle = style;paintedLayers.add(item);}
+      else delete item.__caminoLockedStyle;
+      item.setStyle(style);
+    });
+  }
+
   function markSelection(_layer, answer, context = '') {
     if (!mapReady || loadedFamily !== game?.card.family || !answer || !game || game.finished || game.question || answering) return;
-    if (selectedAnswer?.id === answer && selectedAnswer?.context === context) {submitAnswer(); return;}
-    paintedLayers.forEach(item => {
-      if (!item.setStyle) return;
-      delete item.__caminoLockedStyle;
-      item.setStyle(game.card.family === 'bus'
-        ? { color: '#'+(item.feature?.properties?.color || '049bc5'), weight: 3, opacity: .82 }
-        : layerStyle(game.card.family));
-    });
-    paintedLayers.clear();
-    selectedAnswer = { id: answer, context };
+    if (alreadyGuessed(answer)) {showError('Ce lieu a déjà été essayé. Choisis un autre lieu.');return;}
+    showError('');
+    if(pendingAnswer()){showError('Réponse en attente de connexion.');return;}
+    if (selectedAnswer?.id === answer && selectedAnswer.context === context) {void submitAnswer();return;}
+    selectedAnswer = { id: answer, context };confirmAnswer.hidden=false;localStorage.setItem("camino_help_confirm","1");document.getElementById("approved-gesture-help")?.remove();
+    renderMapGuesses();
+    if (!game.guesses?.length) showSelectionMarker(answer);
+  }
 
-    (answerLayers.get(answer)||[]).forEach(item => {
-      if (visibleLayer(item) && featureAnswer(game.card.family,item.feature) === answer && item.setStyle) {
-        paintedLayers.add(item);
-        if (game.card.family === 'bus') item.__caminoLockedStyle = true;
-        item.setStyle({color:UI_THEME.mapPending,fillColor:UI_THEME.mapPending,weight:8,fillOpacity:0.72});
-      }
-    });
+  function showSelectionMarker(answer) {
     if(selectionMarker) map.removeLayer(selectionMarker);
     const matching=(answerLayers.get(answer)||[]).map(layer=>layer.feature);
     const midpoint=computeFeatureCollectionMidpoint(matching);
@@ -345,6 +368,7 @@ import { renderFragmentMosaic } from "./collect-fragment-view.js";
     signal?.throwIfAborted();
     if(selectionMarker){map.removeLayer(selectionMarker);selectionMarker=null;}
     if(featureLayer&&loadedFamily===family&&['street','district'].includes(family)){
+      paintedLayers.forEach(layer=>{delete layer.__caminoLockedStyle;featureLayer.resetStyle(layer);if(layer.getTooltip?.()?.options.permanent)layer.unbindTooltip();});
       paintedLayers.clear();
       featureLayer.eachLayer(layer=>{featureLayer.resetStyle(layer);if(layer.getTooltip?.()?.options.permanent)layer.unbindTooltip();});
       if(family==='street')map.setView([48.8566, 2.3522],13,{animate:false});
@@ -390,11 +414,13 @@ import { renderFragmentMosaic } from "./collect-fragment-view.js";
   }
 
   async function startGame(reviewOptions=null) {
+    localStorage.setItem('camino_last_activity','Collect');
     if(reviewOptions){reviewSession={...reviewOptions};pendingReviewGame=null;}
     document.getElementById("collect-review-end").hidden=true;
     if(!authenticated){setCollectAuthentication(false);return;}
     gameControls.hidden=false;els['collect-leaderboard'].hidden=Boolean(reviewSession);
     prewarmController?.abort();
+    const previousMapView=map?{center:map.getCenter(),zoom:map.getZoom()}:null;
     const requestId = ++gameRequest;
     document.getElementById('collect-result-progress').hidden=true;
     leaveMap();
@@ -446,7 +472,7 @@ import { renderFragmentMosaic } from "./collect-fragment-view.js";
       els['collect-map-hint'].hidden=true;
       els['collect-game-status'].hidden=true;
       delete els['collect-game-status'].dataset.outcome;
-      els['collect-game-status'].textContent = payload.quota?.copies >= payload.quota?.limit ? 'Tu peux continuer à jouer · prochaine carte à la fin du chrono' : `${Number(payload.maxAttempts)||1} essai${Number(payload.maxAttempts)>1?'s':''} pour ce lieu`;
+      els['collect-game-status'].textContent = payload.quota?.copies >= payload.quota?.limit ? 'Retrouve le lieu sur la carte.' : `${Number(payload.maxAttempts)||1} essai${Number(payload.maxAttempts)>1?'s':''} pour ce lieu`;
       await loadFamilyMap(game.card.family);
       if (requestId !== gameRequest || !authenticated) return;
       if (!featureLayer?.getLayers().length) {
@@ -459,10 +485,14 @@ import { renderFragmentMosaic } from "./collect-fragment-view.js";
       map.invalidateSize();
       if (game.card.family === 'street') map.setView([48.8566, 2.3522],13,{animate:false,reset:true});
       else map.fitBounds(featureLayer.getBounds(),{padding:[18,18],maxZoom:13,animate:false,reset:true});
-      mapReady = true;
+      if(previousMapView)map.setView(previousMapView.center,previousMapView.zoom,{animate:false});
+      renderMapGuesses();
+      if (game.guesses?.length) showSelectionMarker(game.guesses.at(-1).answerEntityId);
+      mapReady = true;localStorage.setItem("camino_collect_active",JSON.stringify({owner:JSON.parse(localStorage.getItem("camino_paris_user")||"{}").username,at:Date.now()}));
       if(game.review)pendingReviewGame=null;else pendingGame=null;
       els['collect-next'].textContent = 'Partie suivante';
       els['collect-next'].hidden = true;
+      const owned=Number(payload.card.ownedCopies)||0;const note=document.getElementById('collect-owned-before');note.hidden=!owned;note.textContent=owned?`Déjà dans ta collection · ${owned} exemplaire${owned===1?'':'s'}`:'';
       if(payload.questionPayload)showQuestion(payload.questionPayload);
       if(!game.review)request('/api/collect/events',{method:'POST',body:JSON.stringify({kind:'map_ready',gameId:game.gameId})}).catch(()=>{});
     } catch (error) {
@@ -507,11 +537,11 @@ import { renderFragmentMosaic } from "./collect-fragment-view.js";
     };
     if (result.rewardGranted) return {
       outcome: 'success',
-      status: result.fragments ? 'QCM réussi · carte obtenue' : 'Placement réussi · carte obtenue',
+      status: result.fragments ? 'Carte assemblée' : result.ownedCount>1?'Exemplaire supplémentaire':'Nouvelle carte',
       hint: 'Carte obtenue.',
     };
     const reason = result.rewardBlockedReason === 'archived'
-      ? 'carte archivée' : result.rewardBlockedReason === 'quota' ? 'quota atteint' : '';
+      ? 'carte archivée' : '';
     const suffix = reason ? ` · carte non obtenue (${reason})` : ' · carte non obtenue';
     if (result.fragments?.earned) return {
       outcome: 'progress',
@@ -525,12 +555,15 @@ import { renderFragmentMosaic } from "./collect-fragment-view.js";
     };
     return {
       outcome: 'failure',
-      status: `Placement correct${suffix}`,
+      status: result.rewardBlockedReason==='quota'?'Bien trouvé !':`Placement correct${suffix}`,
       hint: 'Carte non obtenue.',
     };
   }
 
   function reveal(result) {
+    window.dispatchEvent(new Event('collect:inventory-change'));
+    localStorage.removeItem('camino_collect_active');
+    showError('');
     albumsLoadedAt=0;
     if(Array.isArray(result.guesses)){game.guesses=result.guesses;renderGuessHistory(result);}
     game.finished = true;
@@ -595,13 +628,14 @@ import { renderFragmentMosaic } from "./collect-fragment-view.js";
     featureLayer?.eachLayer(item=>{if(!visibleLayer(item)||!item.setStyle)return;const id=featureAnswer(game.card.family,item.feature);if(id===targetId){item.setStyle({color:UI_THEME.mapCorrect,weight:8,fillColor:UI_THEME.mapCorrect,fillOpacity:0.55,opacity:1});item.bringToFront?.();targets.push(item);}else if(id===selectedAnswer?.id)item.setStyle({color:UI_THEME.mapWrong,weight:7,fillColor:UI_THEME.mapWrong,opacity:1});});
     if(targets.length && !result.correct){const bounds=window.L.featureGroup(targets).getBounds();if(bounds.isValid())map.fitBounds(bounds,{paddingTopLeft:[24,isTouchDevice()?240:30],paddingBottomRight:[24,30],maxZoom:16});const label=document.createElement('span');label.innerHTML='Bonne réponse : '+cardNameHtml(game.card);targets[0].bindTooltip(label,{permanent:true}).openTooltip();}
     for (const badge of result.newBadges || []) els['collect-map-hint'].append(` · Badge : ${badge.name}`);
+    const replay=document.querySelector(".collect-replay-controls");revealed.after(replay);mountResultShare(replay,result);document.getElementById("approved-result-share").after(document.getElementById("collect-result-progress"));
     showResultLayout();
     if(result.review){
       reviewSession={...result.review,completed:false};
       els['collect-next'].textContent=result.review.position>=result.review.total?'Voir le bilan':'Carte suivante';
       document.getElementById('collect-review-progress').textContent=`Carte ${result.review.position}/${result.review.total} · ${result.review.correct} bonne${result.review.correct>1?'s':''} réponse${result.review.correct>1?'s':''} · Sans récompense`;
       reviews.refresh();
-    }else{els['collect-next'].textContent='Rejouer';refreshQuota();loadWeeklyPlay();renderGoal();}
+    }else{els['collect-next'].textContent='Lieu suivant';refreshQuota();loadWeeklyPlay();renderGoal();loadLeaderboard({previewOnly:true});}
     updateQuotaNotice();
   }
 
@@ -635,19 +669,23 @@ import { renderFragmentMosaic } from "./collect-fragment-view.js";
   async function submitAnswer() {
     if (!game || game.finished || game.question || !selectedAnswer || answering) return;
     const currentGame = game;
-    answering = true; exitButton.disabled=true;
+    showSelectionMarker(selectedAnswer.id);
+    selectedAnswer.requestId ||= crypto.randomUUID();localStorage.setItem(answerKey(),JSON.stringify({game:{...game},answer:selectedAnswer,at:Date.now()}));
+    confirmAnswer.disabled=true;
+    answering = true;
     try {
       const result = await request(game.review?`/api/collect/reviews/games/${encodeURIComponent(game.gameId)}/answer`:`/api/collect/games/${encodeURIComponent(game.gameId)}/answer`, {
         method: 'POST', body: JSON.stringify({ answerEntityId: selectedAnswer.id, answerContext: selectedAnswer.context, requestId: selectedAnswer.requestId ||= crypto.randomUUID() }),
       });
+      localStorage.removeItem(answerKey());confirmAnswer.hidden=true;clearTimeout(retryAnswerTimer);
       if (game !== currentGame) return;
-      if (result.stage === "guess") { game.guesses=result.guesses;renderGuessHistory(result);selectedAnswer=null;els['collect-map-hint'].hidden=false;els['collect-map-hint'].textContent=`Encore ${result.remainingAttempts} essai${result.remainingAttempts>1?'s':''}. Choisis un autre lieu sur la carte.`; }
+      if (result.stage === "guess") { game.guesses=result.guesses;renderGuessHistory(result);selectedAnswer=null;renderMapGuesses();els['collect-map-hint'].hidden=false;els['collect-map-hint'].textContent=`Encore ${result.remainingAttempts} essai${result.remainingAttempts>1?'s':''}. Choisis un autre lieu sur la carte.`; }
       else if (result.stage === "question") showQuestion(result);
       else reveal(result);
     } catch (error) {
-      showError(error.message);
+      if(!error.status||error.status>=500){showError('Réponse en attente de connexion…');retryAnswerTimer=setTimeout(()=>{if(game===currentGame)submitAnswer();},5000);}else{localStorage.removeItem(answerKey());showError(error.message);}
       if(game===currentGame && game.review && error.status===409){game.finished=true;els['collect-next'].hidden=false;els['collect-next'].disabled=false;els['collect-next'].textContent='Passer cette carte';}
-    } finally {answering=false;exitButton.disabled=false;}
+    } finally {answering=false;exitButton.disabled=false;confirmAnswer.disabled=false;}
   }
 
   function questionSources(result){
@@ -668,12 +706,15 @@ import { renderFragmentMosaic } from "./collect-fragment-view.js";
     document.getElementById('collect-question-continue').hidden=true;
     payload.question.answers.forEach((answer,index) => {
       const button=document.createElement('button'); button.type='button'; button.textContent=answer; button.className='collect-question-answer';
+      button.dataset.answerIndex=String(index);
       button.addEventListener('click',async () => {
         if(answering || !game || game.finished) return;
         const currentGame = game;
-        answering=true; exitButton.disabled=true; questionExit.disabled=true; answers.querySelectorAll('button').forEach(b=>b.disabled=true);
+        localStorage.setItem(answerKey(),JSON.stringify({kind:'question',game:{...game},answerIndex:index,at:Date.now()}));
+        answering=true; answers.querySelectorAll('button').forEach(b=>b.disabled=true);
         try {
           const result=await request(`/api/collect/games/${encodeURIComponent(game.gameId)}/question`,{method:'POST',body:JSON.stringify({answerIndex:index})});
+          localStorage.removeItem(answerKey());
           if (game !== currentGame) return;
           reveal(result);
           document.getElementById('collect-question-progress').textContent = `${result.fragments?.count ?? 0}/${result.fragments?.required ?? game.card.fragments_required} fragments · ${result.fragments?.correct === false ? 'QCM incorrect · carte non obtenue' : result.rewardGranted ? 'Carte obtenue' : 'Fragment gagné · carte non obtenue'}`;
@@ -685,6 +726,7 @@ import { renderFragmentMosaic } from "./collect-fragment-view.js";
           if(!result.rewardGranted){
             questionPanel.classList.add('is-result');
             questionPanel.append(document.querySelector('.collect-replay-controls'));
+            document.getElementById('collect-question-continue').hidden=true;
           }
           if(result.correct === true && result.rewardGranted === true){
             questionPanel.hidden=true;
@@ -698,7 +740,7 @@ import { renderFragmentMosaic } from "./collect-fragment-view.js";
               document.getElementById('collect-result-progress').hidden=false;
             }
           }
-        } catch(error) {document.getElementById('collect-question-feedback').textContent=error.message; answers.querySelectorAll('button').forEach(b=>b.disabled=false);}
+        } catch(error) {if(!error.status||error.status>=500){document.getElementById('collect-question-feedback').textContent='Réponse en attente de connexion…';setTimeout(()=>{if(game===currentGame&&!game.finished)button.click();},5000);}else{localStorage.removeItem(answerKey());document.getElementById('collect-question-feedback').textContent=error.message;} answers.querySelectorAll('button').forEach(b=>b.disabled=false);}
         finally {answering=false;exitButton.disabled=false;questionExit.disabled=false;}
       });
       answers.append(button);
@@ -721,11 +763,12 @@ import { renderFragmentMosaic } from "./collect-fragment-view.js";
 
   function collectionFilters() {
     return new URLSearchParams({page:String(collectionPage),family:document.getElementById('collect-filter-family').value,
-      ownership:document.getElementById('collect-filter-owned').value||'all',rarity:document.querySelector('input[name="collect-rarity"]:checked')?.value||'',
+      ownership:document.getElementById('collect-filter-owned').value||'all',rarity:[...document.querySelectorAll('input[name="collect-rarity"]:checked')].map(n=>n.value).filter(Boolean).join(','),
       district:document.getElementById('collect-filter-district').value,arrondissement:document.getElementById('collect-filter-arrondissement').value,
       search:document.getElementById('collect-search').value.trim(),sort:document.getElementById('collect-sort').value});
   }
   async function loadCollection(reset=true) {
+    if(!token()){els['collect-grid'].innerHTML='<p>Connecte-toi pour retrouver tes cartes.</p><a href="/?view=profile#profile" data-auth-return class="btn-secondary">Se connecter</a>';return;}
     const current=++collectionRequest;
     if(reset)collectionPage=1;
     showError('');
@@ -756,44 +799,34 @@ import { renderFragmentMosaic } from "./collect-fragment-view.js";
   }
 
   function renderCollection() {
-      const payload = collectionPayload;
-      if (!payload) return;
-      rarityLabels = payload.rarityLabels?.[5] ? payload.rarityLabels : fiveRarityLabels;
-      const cards = payload.cards || [];
-      const family = document.getElementById('collect-filter-family').value;
-      document.getElementById('collect-district-filter').hidden=family!=='street-district';
-      document.getElementById('collect-arrondissement-filter').hidden=family!=='street-arrondissement';
-      const familyCards=cards.filter(card=>matchesFamily(card,family));
-      const selectedRarity=Number(document.querySelector('input[name="collect-rarity"]:checked')?.value)||0;
-      const rarityCards=familyCards.filter(card=>!selectedRarity||(card.fragments_enabled?5:Number(card.current_rarity)||1)===selectedRarity);
-      const active=rarityCards.filter(card=>card.status==='active');
-      const owned=active.filter(card=>Number(card.copy_count)>0).length;
-      els['collect-progress'].textContent=`${owned} / ${active.length} cartes trouvées · ${percentage(owned,active.length)} % · ${rarityCards.reduce((n,c)=>n+Number(c.copy_count),0)} exemplaires`;
-      const ownership = document.getElementById('collect-filter-owned').value;
-      const rarity = Number(document.querySelector('input[name="collect-rarity"]:checked')?.value) || 0;
-      const cardRarity = card => card.fragments_enabled ? 5 : (Number(card.current_rarity) || 1);
-      let filtered=familyCards
-        .filter(card=>!ownership || (ownership==='owned'?(Number(card.copy_count)>0||(rarity===5&&Number(card.fragment_count)>0)):ownership==='favorites'?Boolean(card.favorite):ownership==='fragments'?Number(card.fragment_count)>0:Number(card.copy_count)===0))
-        .filter(card=>!rarity || cardRarity(card)===rarity)
-        .filter(card=>!document.getElementById('collect-search').value.trim() || `${card.name||''} ${{street:'R',district:'Q',monument:'M',bus:'B'}[card.family]}-${String(card.collection_number).padStart(card.family==='street'?4:3,'0')}`.toLocaleLowerCase('fr').includes(document.getElementById('collect-search').value.trim().toLocaleLowerCase('fr')))
-        .sort((a,b)=>cardRarity(a)-cardRarity(b)
-          || String(a.name||'').localeCompare(String(b.name||''),'fr',{numeric:true,sensitivity:'base'})
-          || Number(a.collection_number)-Number(b.collection_number));
-      const sort=document.getElementById('collect-sort').value;
-      if(sort==='name')filtered.sort((a,b)=>String(a.name||'').localeCompare(String(b.name||''),'fr',{numeric:true}));
-      if(sort==='copies')filtered.sort((a,b)=>Number(b.copy_count)-Number(a.copy_count));
-      if(sort==='recent')filtered.sort((a,b)=>new Date(b.copies?.at(-1)?.obtainedAt||0)-new Date(a.copies?.at(-1)?.obtainedAt||0));
-      if(pagedCollection){
-        filtered=cards;
-        els['collect-progress'].textContent=`${payload.summary.owned} / ${payload.summary.active} cartes trouvées · ${percentage(payload.summary.owned,payload.summary.active)} % · ${payload.summary.copies} exemplaires`;
-      }
-      const total=pagedCollection?payload.total:filtered.length;
-      const pages=Math.max(1,Math.ceil(total/50));collectionPage=Math.min(collectionPage,pages);
-      document.getElementById('collect-page-label').textContent=`${total} cartes · Page ${collectionPage} / ${pages}`;
-      document.getElementById('collect-prev-page').disabled=collectionPage<=1;
-      document.getElementById('collect-next-page').disabled=collectionPage>=pages;
-      const pageCards=pagedCollection?cards:filtered.slice((collectionPage-1)*50,collectionPage*50);
-      els['collect-grid'].innerHTML = pageCards.map(card=>renderCard(card)).join('') || '<p>Aucune carte dans cette sélection.</p>';
+    const payload=collectionPayload;if(!payload)return;
+    rarityLabels=payload.rarityLabels?.[5]?payload.rarityLabels:fiveRarityLabels;
+    const family=document.getElementById('collect-filter-family').value,ownership=document.getElementById('collect-filter-owned').value;
+    document.getElementById('collect-district-filter').hidden=family!=='street-district';document.getElementById('collect-arrondissement-filter').hidden=family!=='street-arrondissement';
+    const rarities=[...document.querySelectorAll('input[name="collect-rarity"]:checked')].map(n=>Number(n.value)).filter(Boolean),cardRarity=c=>c.fragments_enabled?5:Number(c.current_rarity)||1;
+    const withinFamily=(payload.cards||[]).filter(c=>matchesFamily(c,family)&&(!rarities.length||rarities.includes(cardRarity(c))));
+    const matchesType=c=>!ownership||(ownership==='owned'?Number(c.copy_count)>0:ownership==='favorites'?Boolean(c.favorite):ownership==='fragments'?Number(c.fragment_count)>0:ownership==='earned'?(c.copies||[]).some(p=>p.acquisition!=='trade'):ownership==='trade'?(c.copies||[]).some(p=>p.acquisition==='trade'):!Number(c.copy_count));
+    const search=document.getElementById('collect-search').value.trim().toLocaleLowerCase('fr');
+    let filtered=withinFamily.filter(matchesType).filter(c=>!search||`${c.name||''} ${{street:'R',district:'Q',monument:'M',bus:'B'}[c.family]}-${String(c.collection_number).padStart(c.family==='street'?4:3,'0')}`.toLocaleLowerCase('fr').includes(search));
+    const sort=document.getElementById('collect-sort').value;
+    if(sort==='name')filtered.sort((a,b)=>String(a.name||'').localeCompare(String(b.name||''),'fr',{numeric:true}));
+    if(sort==='rarity')filtered.sort((a,b)=>cardRarity(a)-cardRarity(b)||String(a.name||'').localeCompare(String(b.name||''),'fr'));
+    if(sort==='copies')filtered.sort((a,b)=>Number(b.copy_count)-Number(a.copy_count));
+    if(sort==='recent')filtered.sort((a,b)=>new Date(b.copies?.at(-1)?.obtainedAt||0)-new Date(a.copies?.at(-1)?.obtainedAt||0));
+    const totalActive=pagedCollection?Number(payload.summary.active):withinFamily.filter(c=>c.status==='active').length;
+    const count=pagedCollection?Number(payload.summary.selected??payload.summary.owned):withinFamily.filter(c=>c.status==='active'&&matchesType(c)).length;
+    const copies=pagedCollection?Number(payload.summary.copies):withinFamily.filter(matchesType).reduce((n,c)=>n+Number(c.copy_count),0);
+    const typeLabel={owned:'obtenues',favorites:'favorites',missing:'à découvrir',fragments:'en fragments',earned:'gagnées',trade:'échangées'}[ownership]||'cartes';
+    const familyName=document.getElementById('collect-filter-family').selectedOptions[0]?.textContent||'Toutes les familles';
+    const ownerLabel=document.getElementById('collect-filter-owned').selectedOptions[0]?.textContent||'';
+    const geoLabel=family==='street-district'?document.getElementById('collect-filter-district').selectedOptions[0]?.textContent:family==='street-arrondissement'?document.getElementById('collect-filter-arrondissement').selectedOptions[0]?.textContent:'';
+    const filterSummary=[familyName,ownership&&ownership!=='all'?ownerLabel:'',geoLabel].filter(Boolean).join(' · ');
+    els['collect-progress'].innerHTML=`<strong>${count} / ${totalActive} ${typeLabel} · ${percentage(count,totalActive)} %</strong><small>${escapeHtml(filterSummary)} · ${copies} exemplaire${Number(copies) > 1 ? 's' : ''}</small>`;
+    if(pagedCollection)filtered=payload.cards||[];
+    const total=pagedCollection?payload.total:filtered.length,pages=Math.max(1,Math.ceil(total/50));collectionPage=Math.min(collectionPage,pages);
+    document.getElementById('collect-page-label').textContent=`${total} cartes · Page ${collectionPage} / ${pages}`;document.getElementById('collect-prev-page').disabled=collectionPage<=1;document.getElementById('collect-next-page').disabled=collectionPage>=pages;
+    const cards=pagedCollection?filtered:filtered.slice((collectionPage-1)*50,collectionPage*50);
+    els['collect-grid'].innerHTML=cards.map(c=>renderCard(c)).join('')||'<p>Aucune carte dans cette sélection.</p><button type="button" class="btn-tertiary" data-reset-collection>Réinitialiser les filtres</button>';
   }
 
   function percentage(owned,total){return (total?owned/total*100:0).toLocaleString('fr-FR',{minimumFractionDigits:2,maximumFractionDigits:2});}
@@ -827,7 +860,14 @@ import { renderFragmentMosaic } from "./collect-fragment-view.js";
     const metrics=stats?`<div class="collect-card-stats"><span title="Réussite des placements Collect">${Number(stats.attempts)?`${Math.round(100*stats.successes/stats.attempts)} % · ${Number(stats.attempts)} partie${Number(stats.attempts)>1?'s':''}`:'Réussite : —'}</span><span>${stats.circulation==null?'—':Number(stats.circulation)} en circulation</span>${detail&&stats.collectors!=null?`<span>${Number(stats.collectors)} collectionneur${Number(stats.collectors)>1?'s':''}</span>`:''}</div>`:'';
     const description=detail?(card.description_full||card.description||card.short_description):(card.short_description||card.description||'Un lieu à découvrir à Paris.');
     const reportButtons=card.id&&token()?`<div class="collect-card-report-actions"><button type="button" data-report-card-id="${Number(card.id)}" data-report-content="image">Signaler l’image</button><button type="button" data-report-card-id="${Number(card.id)}" data-report-content="description">Signaler la description</button></div>`:'';
-    return `<article class="collect-tile collect-card rarity-${rarity}"${!detail&&Number(card.copy_count)>0&&card.id?` data-card-id="${Number(card.id)}" tabindex="0" role="button" aria-label="${escapeHtml(`Voir la fiche : ${card.name}`)}"`:""}>${renderCardArtwork(detail?card:{...card,image_reference:card.image_thumbnail||card.image_reference},labels)}<div class="collect-card-body"><strong class="collect-tile__name">${cardNameHtml(card)}</strong><div class="collect-card-description${detail?' collect-card-description--full':''}"${detail?' tabindex="0" role="region" aria-label="À propos de ce lieu"':''}>${detail?'<h3>À propos de ce lieu</h3>':''}${escapeHtml(description)}</div>${card.location_label?`<p class="collect-card-location">${escapeHtml(card.location_label)}</p>`:''}<div class="collect-card-footer">${metrics}<span>×${card.copy_count} exemplaire${card.copy_count>1?'s':''}</span><span>${card.status==='archived'?'Archivée':'Parici · Collect'}</span></div>${card.fragments_enabled?`<small class="collect-card-fragments">${({2:"Notable",3:"Majeure",4:"Iconique"}[card.fragments_required]||"")} · ${_privateView?`${card.fragment_count||0}/${card.fragments_required} fragments`:"Collection assemblée"}</small>`:''}${!detail&&Number(card.copy_count)>0&&card.id?`<div class="collect-card-actions">${_privateView?`<button type="button" class="collect-favorite-toggle" data-favorite-card-id="${Number(card.id)}" aria-pressed="${Boolean(card.favorite)}" aria-label="${card.favorite?'Retirer des favorites':'Ajouter aux favorites'}">${card.favorite?'★':'☆'}<span class="sr-only">${card.favorite?'Favorite':'Ajouter aux favorites'}</span></button>`:''}</div>`:''}${reportButtons}</div></article>`;
+    return `<article class="collect-tile collect-card rarity-${rarity}"${!detail&&Number(card.copy_count)>0&&card.id?` data-card-id="${Number(card.id)}" tabindex="0" role="button" aria-label="${escapeHtml(`Voir la fiche : ${card.name}`)}"`:""}>${renderCardArtwork(detail?card:{...card,image_reference:card.image_thumbnail||card.image_reference},labels)}<div class="collect-card-body"><strong class="collect-tile__name">${cardNameHtml(card)}</strong><div class="collect-card-description${detail?' collect-card-description--full':''}"${detail?' tabindex="0" role="region" aria-label="À propos de ce lieu"':''}>${detail?'<h3>À propos de ce lieu</h3>':''}${escapeHtml(description)}</div>${card.location_label?`<p class="collect-card-location">${escapeHtml(card.location_label)}</p>`:''}<div class="collect-card-footer">${metrics}<span>×${card.copy_count} exemplaire${card.copy_count>1?'s':''}</span>${detail&&card.id?`<div class="collect-card-shortcuts"><button type="button" class="collect-card-exchange" data-card-exchange>Échanger</button><button type="button" class="collect-card-add-album" data-card-add-album>Ajouter à un album</button></div>`:''}<span>${card.status==='archived'?'Archivée':'Parici · Collect'}</span></div>${card.fragments_enabled?`<small class="collect-card-fragments">${({2:"Notable",3:"Majeure",4:"Iconique"}[card.fragments_required]||"")} · ${_privateView?`${card.fragment_count||0}/${card.fragments_required} fragments`:"Collection assemblée"}</small>`:''}${!detail&&Number(card.copy_count)>0&&card.id?`<div class="collect-card-actions">${_privateView?`<button type="button" class="collect-favorite-toggle" data-favorite-card-id="${Number(card.id)}" aria-pressed="${Boolean(card.favorite)}" aria-label="${card.favorite?'Retirer des favorites':'Ajouter aux favorites'}">${card.favorite?'★':'☆'}<span class="sr-only">${card.favorite?'Favorite':'Ajouter aux favorites'}</span></button>`:''}</div>`:''}${reportButtons}</div></article>`;
+  }
+  function cardWikipedia(card) {
+    try {
+      const url = new URL(card.wikipedia_place_url);
+      if (url.protocol !== 'https:' || !url.hostname.endsWith('.wikipedia.org') || !url.pathname.startsWith('/wiki/')) return '';
+      return `<a class="collect-wikipedia-link" data-wikipedia-kind="article" href="${escapeHtml(url.href)}" target="_blank" rel="noopener noreferrer">Article Wikipedia</a>`;
+    } catch { return ''; }
   }
   function cardSources(card){
     const image=imageCredit(card.image_attribution);
@@ -863,22 +903,48 @@ import { renderFragmentMosaic } from "./collect-fragment-view.js";
   let albumsPayload=null;
   let albumMap=null,albumLayer=null,albumRequest=0;
   function albumFamily(slug){return slug.startsWith('theme-')?'thematic':slug.startsWith('street-district-')?'street-district':slug.startsWith('street-arrondissement-')?'street-arrondissement':({'streets':'street','famous-streets':'famous','main-streets':'main','districts':'district','monuments':'monument','bus':'bus'}[slug]||'');}
+  let albumSearch='',albumBrowser=null,openAlbumSlug=null,albumsScroll=0;
+  const normalizeAlbum=value=>String(value).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLocaleLowerCase('fr');
+  window.addEventListener('collect:album-search',e=>{albumSearch=e.detail;renderAlbums();});
   function renderAlbums(){
     if(!albumsPayload)return;
     const family=document.getElementById('collect-album-family').value;
+    const geographic=['street-district','street-arrondissement'].includes(family);
     const geo=document.getElementById('collect-album-geography');
-    const geographic=family==='street-district'||family==='street-arrondissement';
-    document.getElementById('collect-album-geography-label').hidden=!geographic;
-    const choices=albumsPayload.albums.filter(a=>albumFamily(a.slug)===family).sort((a,b)=>a.name.localeCompare(b.name,'fr',{numeric:true}));
-    if(geographic && geo.dataset.family!==family){geo.innerHTML=choices.map(a=>`<option value="${escapeHtml(a.slug)}">${escapeHtml(a.name)}</option>`).join('');geo.dataset.family=family;}
-    const orderedAlbums=[...(albumsPayload.albums||[])];
-    if(family==='thematic')orderedAlbums.sort((a,b)=>Number(a.active_card_count)-Number(b.active_card_count)||a.name.localeCompare(b.name,'fr'));
-    els['collect-album-grid'].innerHTML=orderedAlbums.filter(a=>family?(albumFamily(a.slug)===family&&(!geographic||a.slug===geo.value)):!a.slug.startsWith('street-district-')&&!a.slug.startsWith('street-arrondissement-')).map(album=>`<article class="collect-album"><div class="collect-album-summary"><strong>${escapeHtml(album.name)}</strong>${album.slug.startsWith('theme-')?`<p class="collect-album-description">${escapeHtml(album.description||'')}</p>`:''}<div class="collect-album-counts"><span>${socialApi?'Possédées : ':''}${album.owned_active_card_count} / ${album.active_card_count} · ${percentage(album.owned_active_card_count,album.active_card_count)} %</span>${album.earned_active_card_count!==undefined?`<small class="collect-personal-progress">Gagnées personnellement : ${album.earned_active_card_count} / ${album.active_card_count}</small>`:''}</div><span class="collect-progress-track"><i style="width:${Number(album.progress)}%"></i></span>${reviews.buttons(album.slug,true)}${albumTarget.buttonMarkup(album)}<button class="btn-tertiary" data-album="${escapeHtml(album.slug)}" type="button">Voir les lieux sur la carte</button></div></article>`).join('');
-    if(!family)els['collect-album-grid'].insertAdjacentHTML('beforeend',['street-district','street-arrondissement'].map(group=>`<article class="collect-album"><button class="collect-album-open" data-album-group="${group}" type="button"><strong>${group==='street-district'?'Rues par quartier':'Rues par arrondissement'}</strong><small>Choisir ${group==='street-district'?'un quartier':'un arrondissement'} →</small></button></article>`).join(''));
+    const geoLabel=document.getElementById('collect-album-geography-label');
+    let geographyControls=document.getElementById('approved-album-geography');
+    if(!geographyControls){
+      geographyControls=document.createElement('div');geographyControls.id='approved-album-geography';
+      const back=document.createElement('button');back.type='button';back.className='btn-secondary';back.textContent='← Retour aux albums';
+      back.addEventListener('click',()=>{
+        if(document.body.classList.contains('approved-album-open')){closeAlbumView();return;}
+        albumRequest++;document.getElementById('collect-album-family').value='';
+        document.getElementById('collect-album-view').hidden=true;document.body.classList.remove('approved-album-open');renderAlbums();
+      });
+      geoLabel.before(geographyControls);geographyControls.append(back,geoLabel);
+    }
+    geographyControls.hidden=!geographic;geoLabel.hidden=!geographic;
+    const groups=[['street-arrondissement','Par arrondissement','un arrondissement'],['street-district','Par quartier','un quartier']];
+    const active=(albumsPayload.albums||[]).filter(album=>Number(album.active_card_count)>0);
+    const query=normalizeAlbum(albumSearch);
+    const groupTitle=groups.find(([key])=>key===family)?.[1]||'';
+    if(geographic){
+      const choices=active.filter(album=>albumFamily(album.slug)===family&&(!query||normalizeAlbum(groupTitle).includes(query)||normalizeAlbum(album.name).includes(query))).sort((a,b)=>a.name.localeCompare(b.name,'fr',{numeric:true}));
+      const previous=geo.value;
+      geo.innerHTML=choices.map(album=>`<option value="${escapeHtml(album.slug)}">${escapeHtml(album.name)}</option>`).join('');
+      if(choices.some(album=>album.slug===previous))geo.value=previous;
+      geo.dataset.family=family;geo.disabled=choices.length===0;
+      geoLabel.firstChild.textContent=family==='street-district'?'Quartier ':'Arrondissement ';
+    }
+    const ordered=active.filter(album=>geographic?album.slug===geo.value:!['street-district','street-arrondissement'].includes(albumFamily(album.slug))&&normalizeAlbum(album.name).includes(query)).sort((a,b)=>Number(a.active_card_count)-Number(b.active_card_count)||a.name.localeCompare(b.name,'fr'));
+    const groupTiles=geographic?'':groups.filter(([key,title])=>active.some(album=>albumFamily(album.slug)===key&&(!query||normalizeAlbum(title).includes(query)||normalizeAlbum(album.name).includes(query)))).map(([key,title,choice])=>`<article class="collect-album" role="button" tabindex="0" data-album-group="${key}" aria-label="${title}"><div class="collect-album-summary"><strong>${title}</strong><p class="collect-album-description">Choisir ${choice}</p></div></article>`).join('');
+    const albumTiles=ordered.map(album=>`<article class="collect-album" role="button" tabindex="0" data-album="${escapeHtml(album.slug)}" aria-label="Ouvrir ${escapeHtml(album.name)}"><div class="collect-album-summary"><strong>${escapeHtml(album.name)}</strong>${album.description?`<p class="collect-album-description">${escapeHtml(album.description)}</p>`:''}<div class="collect-album-counts"><span>${album.owned_active_card_count} / ${album.active_card_count} · ${percentage(album.owned_active_card_count,album.active_card_count)} %</span>${album.earned_active_card_count!==undefined?`<small class="collect-personal-progress">Gagnées personnellement : ${album.earned_active_card_count} / ${album.active_card_count}</small>`:''}</div><span class="collect-progress-track"><i style="width:${Number(album.progress)}%"></i></span></div></article>`).join('');
+    els['collect-album-grid'].innerHTML=albumTiles+groupTiles||'<p>Aucun album dans cette recherche.</p>';
     const basic=new Set(['collect-first-card','collect-10-cards','collect-100-cards','album-streets','album-districts','album-monuments','album-bus','collect-master']);
     const badges=albumsPayload.badges||[];const extra=badges.filter(b=>!basic.has(b.slug)&&(!family||albumFamily(b.slug.replace(/^album-/,''))===family));
     els['collect-badge-grid'].innerHTML=badges.filter(b=>basic.has(b.slug)).map(renderBadge).join('')+(extra.length?`<details class="collect-album-badges"><summary>Badges des albums · ${extra.length}</summary><div class="collect-badge-grid">${extra.map(renderBadge).join('')}</div></details>`:'');
   }
+
   function renderBadge(badge){
     const symbol=badge.slug==='collect-first-card'?'⭐':badge.slug==='collect-master'?'🏆':badge.slug.startsWith('album-')?'🧭':'💎';
     return `<article tabindex="0" class="collect-badge profile-badge ${badge.earned?'is-earned unlocked':'locked'}" aria-label="${escapeHtml(badge.name)} · ${badge.earned?'Débloqué':'À débloquer'}"><span class="badge-emoji" aria-hidden="true">${badge.earned?avatarMarkup(symbol):iconMarkup('lock')}</span><strong class="badge-name">${escapeHtml(badge.name)}</strong><span>${escapeHtml(badge.description)}</span><small>${badge.earned?`Obtenu le ${new Date(badge.earned_at).toLocaleDateString('fr-FR')}`:'À débloquer'}</small></article>`;
@@ -891,6 +957,7 @@ import { renderFragmentMosaic } from "./collect-fragment-view.js";
   }
   async function fetchAlbumOptions(){
     const payload=await request('/api/collect/albums');albumsPayload=payload;albumsLoadedAt=Date.now();
+    fillGeographicFiltersFromAlbums();
     renderGoal();
     const rankingType=document.getElementById('collect-ranking-type');
     rankingType.querySelectorAll('option[data-album-option]').forEach(option=>option.remove());
@@ -910,12 +977,27 @@ import { renderFragmentMosaic } from "./collect-fragment-view.js";
     catch(error){showError(error.message);}
   }
   async function openAlbum(slug){
+    const requestId=++albumRequest;openAlbumSlug=slug;albumsScroll=window.scrollY;
+    const view=document.getElementById('collect-album-view'),album=albumsPayload?.albums.find(a=>a.slug===slug);if(!album)return;
+    document.body.classList.add('approved-album-open');view.hidden=false;
+    document.getElementById('collect-album-title').textContent=album.name;
+    document.getElementById('collect-album-target-action').innerHTML=`<div class="approved-album-progress"><strong>${album.owned_active_card_count} / ${album.active_card_count} cartes obtenues · ${percentage(album.owned_active_card_count,album.active_card_count)} %</strong><small> · Gagnées personnellement : ${album.earned_active_card_count??album.owned_active_card_count} / ${album.active_card_count}</small><progress max="${album.active_card_count}" value="${album.owned_active_card_count}" aria-label="Progression de l’album"></progress></div><div class="approved-album-actions">${reviews.buttons(slug)}${albumTarget.buttonMarkup(album)}<button type="button" class="btn-secondary" data-open-album-map>Voir les lieux sur la carte</button></div>`;
+    document.getElementById('collect-album-map').hidden=true;document.getElementById('collect-album-map-note').hidden=true;
+    let cardsView=document.getElementById('approved-album-card-view');if(!cardsView){cardsView=document.createElement('section');cardsView.id='approved-album-card-view';view.append(cardsView);}
+    albumBrowser?.destroy();cardsView.hidden=false;cardsView.replaceChildren();
+    const grid=document.createElement('div');grid.id='approved-album-cards';
+    albumBrowser=createAlbumCardBrowser({host:cardsView,grid,request,renderCard,endpoint:`/api/collect/albums/${encodeURIComponent(slug)}/cards/page`});
+    document.getElementById('collect-album-close').textContent='← Retour aux albums';view.prepend(document.getElementById('collect-album-close'));
+    view.querySelector('[data-open-album-map]').onclick=()=>{document.getElementById('collect-album-map').hidden=false;document.getElementById('collect-album-map-note').hidden=false;openAlbumMap(slug);};
+    await albumBrowser.refresh();if(requestId===albumRequest)reviews.refresh();
+  }
+  async function openAlbumMap(slug,providedCards=null,providedName=null){
     const requestId=++albumRequest;
     showError('');
     const view=document.getElementById('collect-album-view');view.hidden=false;
     const album=albumsPayload?.albums.find(a=>a.slug===slug);
-    document.getElementById('collect-album-title').textContent=album?.name||'Mon album';
-    document.getElementById('collect-album-target-action').innerHTML=album?reviews.buttons(album.slug)+albumTarget.buttonMarkup(album):'';
+    document.getElementById('collect-album-title').textContent=providedName||album?.name||'Mon album';
+    if(!document.body.classList.contains('approved-album-open'))document.getElementById('collect-album-target-action').innerHTML=album?reviews.buttons(album.slug)+albumTarget.buttonMarkup(album):'';
     document.getElementById('collect-album-map-note').textContent='Chargement de l’album…';
     view.scrollIntoView({behavior:'smooth',block:'start'});
     try {
@@ -923,7 +1005,7 @@ import { renderFragmentMosaic } from "./collect-fragment-view.js";
       if(!albumMap){albumMap=window.L.map('collect-album-map',{preferCanvas:true}).setView([48.8566, 2.3522],12);window.L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',{maxZoom:19,attribution:'Tiles © Esri'}).addTo(albumMap);}
       albumMap.invalidateSize();
       if(albumLayer){albumMap.removeLayer(albumLayer);albumLayer=null;}
-      const {cards}=await request(`/api/collect/albums/${encodeURIComponent(slug)}/cards`);
+      const cards=providedCards||(await request(`/api/collect/albums/${encodeURIComponent(slug)}/cards`)).cards;
       const families=[...new Set(cards.map(c=>c.family))];
       const collections=await Promise.all(families.map(async family=>{const data=await getFamilyMap(family);const items=new Map(cards.filter(c=>c.family===family).map(c=>[c.name,c]));return data.features.filter(f=>items.has(featureAnswer(family,f))).map(f=>({...f,properties:{...f.properties,collect_owned_name:featureAnswer(family,f),collect_owned:items.get(featureAnswer(family,f)).owned}}));}));
       if(requestId!==albumRequest)return;
@@ -933,6 +1015,7 @@ import { renderFragmentMosaic } from "./collect-fragment-view.js";
     }catch(error){if(requestId===albumRequest)showError(error.message);}
   }
   document.addEventListener('click',async event=>{
+    if(event.target.closest('[data-reset-collection]')){for(const id of ['collect-search','collect-filter-family','collect-district-filter','collect-arrondissement-filter']){const n=document.getElementById(id);if(n&&'value'in n)n.value='';}document.getElementById('collect-filter-owned').value='owned';document.querySelectorAll('input[name=collect-rarity]').forEach(n=>n.checked=!n.value);collectionPage=1;await loadCollection(false);return;}
     const exchangeButton=event.target.closest('[data-result-exchanges]');
     if(exchangeButton){
       await socialReady;if(!socialApi)return;
@@ -949,9 +1032,12 @@ import { renderFragmentMosaic } from "./collect-fragment-view.js";
     }catch(error){showError(error.message);}
   });
   els['collect-album-grid'].addEventListener('click',event=>{const group=event.target.closest('[data-album-group]');if(group){document.getElementById('collect-album-family').value=group.dataset.albumGroup;renderAlbums();return;}const button=event.target.closest('[data-album]');if(button)openAlbum(button.dataset.album);});
-  document.getElementById('collect-album-family').addEventListener('change',()=>{albumRequest++;document.getElementById('collect-album-view').hidden=true;renderAlbums();});
-  document.getElementById('collect-album-geography').addEventListener('change',()=>{renderAlbums();openAlbum(document.getElementById('collect-album-geography').value);});
-  document.getElementById('collect-album-close').addEventListener('click',()=>{albumRequest++;document.getElementById('collect-album-view').hidden=true;});
+  els['collect-album-grid'].addEventListener('keydown',e=>{const card=e.target.closest('[data-album],[data-album-group]');if(card&&['Enter',' '].includes(e.key)){e.preventDefault();card.click();}});
+  document.getElementById('collect-album-family').addEventListener('change',()=>{albumRequest++;document.getElementById('collect-album-view').hidden=true;document.body.classList.remove('approved-album-open');renderAlbums();});
+  document.getElementById('collect-album-geography').addEventListener('change',()=>{renderAlbums();const slug=document.getElementById('collect-album-geography').value;if(slug)openAlbum(slug);});
+  window.addEventListener('collect:personal-map',async event=>{try{const cards=[];let page=1,total=Infinity;while(cards.length<total){const payload=await request(`/api/collect/personal-albums/${event.detail.id}/cards?page=${page++}`);cards.push(...payload.cards);total=payload.total;if(!payload.cards.length)break;}document.getElementById('approved-album-card-view')?.setAttribute('hidden','');document.getElementById('collect-album-target-action').innerHTML='';document.getElementById('collect-album-map').hidden=false;document.getElementById('collect-album-map-note').hidden=false;await openAlbumMap(null,cards,event.detail.name);}catch(error){showError(error.message);}});
+  function closeAlbumView(){albumRequest++;albumBrowser?.destroy();document.getElementById('collect-album-view').hidden=true;document.body.classList.remove('approved-album-open');renderAlbums();window.scrollTo(0,albumsScroll);}
+  document.getElementById('collect-album-close').addEventListener('click',closeAlbumView);
 
   function renderRankingGeography(){
     const type=document.getElementById('collect-ranking-type').value;
@@ -1020,13 +1106,13 @@ import { renderFragmentMosaic } from "./collect-fragment-view.js";
   document.getElementById('collect-weekly-week').addEventListener('change',loadWeeklyChallenge);
   async function loadWeeklyOptions(){try{const {weeks}=await request('/api/collect/weekly-challenge/history');document.getElementById('collect-weekly-week').innerHTML='<option value="">Cette semaine</option>'+weeks.slice(1).map(w=>`<option value="${escapeHtml(w.week_start)}">Semaine du ${new Date(w.starts_at).toLocaleDateString('fr-FR',{timeZone:'Europe/Paris'})}</option>`).join('');}catch(_error){/* Existing current-week view remains available. */}}
 
-  async function loadLeaderboard() {
-    const current=++leaderboardRequest;
-    showError('');
+  async function loadLeaderboard({previewOnly=false}={}) {
+    const current=previewOnly?0:++leaderboardRequest;
+    if(!previewOnly){showError('');document.getElementById('collect-ranking-note').textContent='';document.getElementById('collect-podium').replaceChildren();els['collect-ranking'].innerHTML='<p role="status">Chargement du classement…</p>';}
     try {
-      if(token() && !albumsPayload)await loadAlbumOptions();
-      const type = document.getElementById('collect-ranking-type').value;
-      renderRankingGeography();
+      if(!previewOnly && token() && !albumsPayload)await loadAlbumOptions();
+      const type = previewOnly?'collection':document.getElementById('collect-ranking-type').value;
+      if(!previewOnly)renderRankingGeography();
       const note = document.getElementById('collect-ranking-note');
       const geographic=['street-district','street-arrondissement'].includes(type);
       const albumSlug=geographic?document.getElementById('collect-ranking-geography').value:type;
@@ -1034,17 +1120,19 @@ import { renderFragmentMosaic } from "./collect-fragment-view.js";
       const payload = await request(type === 'collection' ? '/api/collect/leaderboard'
         : type === 'performance' ? '/api/collect/leaderboard/performance'
         : `/api/collect/leaderboard/albums/${encodeURIComponent(albumSlug)}`);
-      if(current!==leaderboardRequest || document.getElementById('collect-ranking-type').value!==type || (geographic&&document.getElementById('collect-ranking-geography').value!==albumSlug))return;
+      if(!previewOnly&&(current!==leaderboardRequest || document.getElementById('collect-ranking-type').value!==type || (geographic&&document.getElementById('collect-ranking-geography').value!==albumSlug)))return;
       const rows = type === 'performance' ? payload.rows : payload;
-      note.textContent = type === 'performance'
+      if(!previewOnly)note.textContent = type === 'performance'
         ? (payload.configured ? `À partir de ${payload.minimumAttempts} parties Collect.` : 'Le nombre minimum de parties reste à définir. Ce classement sera activé après configuration.')
         : type === 'collection' ? 'Cartes uniques possédées, y compris archivées. Les doublons ne modifient pas le classement.' : 'Cartes actives uniques de l’album ; départage par leur rareté cumulée.';
       const score=row=>type==='performance'?percentage(Number(row.success_rate),1)+' %':row.owned_cards;
       const medals=['gold','silver','bronze'].map(name=>`<img src="/src/public/icons/medal-${name}.svg" alt="" width="28" height="28">`);
-      document.getElementById('collect-podium').innerHTML=rows.filter(row=>Number(row.rank)<=3).map((row)=>`<a class="collect-podium-player place-${Number(row.rank)}" href="/collect.html?profile=${encodeURIComponent(row.username)}"><span class="collect-podium-medal" aria-hidden="true">${medals[Number(row.rank)-1]}</span><span class="collect-player-avatar">${avatarMarkup(row.avatar||'👤')}</span><strong>${escapeHtml(row.username)}</strong><span>${score(row)} ${type==='performance'?'':'cartes'}</span></a>`).join('');
-      els['collect-ranking'].innerHTML=`<table class="leaderboard-table"><caption class="sr-only">Classement Collect</caption><thead><tr><th scope="col">Rang</th><th scope="col">Joueur</th><th scope="col">${type==='performance'?'Réussite':'Cartes'}</th><th scope="col">${type==='performance'?'Parties':type==='collection'?'Exemplaires':'Rareté'}</th></tr></thead><tbody>${rows.map((row)=>`${Number(row.position)>25?'<tr class="collect-weekly-rank-gap"><td colspan="4">…</td></tr>':''}<tr class="${row.current_player?'leaderboard-current-player':Number(row.rank)===1?'leaderboard-first-place':''}"><td>${Number(row.rank)<=3?medals[Number(row.rank)-1]:'#'+Number(row.rank)}</td><th scope="row"><a href="/collect.html?profile=${encodeURIComponent(row.username)}">${avatarMarkup(row.avatar||'👤')} ${escapeHtml(row.username)}</a></th><td>${score(row)}</td><td>${type==='performance'?row.attempts:type==='collection'?row.total_copies:row.rarity_sum+' · rareté'}</td></tr>`).join('')}</tbody></table>`;
-      if (!rows.length) els['collect-ranking'].textContent = 'Le classement apparaîtra avec les premières collections.';
-    } catch (error) { if(current===leaderboardRequest)showError(error.message); }
+      if(!previewOnly)document.getElementById('collect-podium').innerHTML=rows.filter(row=>Number(row.rank)<=3).map((row)=>`<a class="collect-podium-player place-${Number(row.rank)}" href="/collect.html?profile=${encodeURIComponent(row.username)}"><span class="collect-podium-medal" aria-hidden="true">${medals[Number(row.rank)-1]}</span><span class="collect-player-avatar">${avatarMarkup(row.avatar||'👤')}</span><strong>${escapeHtml(row.username)}</strong><span>${score(row)} ${type==='performance'?'':'cartes'}</span></a>`).join('');
+      const tableMarkup=`<table class="leaderboard-table"><caption class="sr-only">Classement Collect</caption><thead><tr><th scope="col">Rang</th><th scope="col">Joueur</th><th scope="col">${type==='performance'?'Réussite':'Cartes'}</th><th scope="col">${type==='performance'?'Parties':type==='collection'?'Exemplaires':'Rareté'}</th></tr></thead><tbody>${rows.map((row)=>`${Number(row.position)>25?'<tr class="collect-weekly-rank-gap"><td colspan="4">…</td></tr>':''}<tr class="${row.current_player?'leaderboard-current-player':Number(row.rank)===1?'leaderboard-first-place':''}"><td>${Number(row.rank)<=3?medals[Number(row.rank)-1]:'#'+Number(row.rank)}</td><th scope="row"><a href="/collect.html?profile=${encodeURIComponent(row.username)}">${avatarMarkup(row.avatar||'👤')} ${escapeHtml(row.username)}</a></th><td>${score(row)}</td><td>${type==='performance'?row.attempts:type==='collection'?row.total_copies:row.rarity_sum+' · rareté'}</td></tr>`).join('')}</tbody></table>`;
+      if(previewOnly){window.dispatchEvent(new CustomEvent('collect:ranking-preview',{detail:rows.length?tableMarkup:'<p>Le classement attend ses premiers joueurs.</p>'}));return;}
+      els['collect-ranking'].innerHTML=tableMarkup;
+      if (!rows.length) els['collect-ranking'].textContent = type==='performance'?`Aucun joueur classé pour le moment. Il faut au moins ${payload.minimumAttempts||50} parties Collect pour apparaître ici.`:type==='collection'?'Aucune collection classée pour le moment.':'Aucun joueur classé pour cet album pour le moment.';
+    } catch (error) { if(!previewOnly&&current===leaderboardRequest){els['collect-ranking'].innerHTML='<p role="status">Ce classement n’a pas pu être chargé.</p><button type="button" class="btn-secondary" data-ranking-retry>Réessayer</button>';els['collect-ranking'].querySelector('[data-ranking-retry]').onclick=()=>loadLeaderboard();} }
   }
 
   document.querySelectorAll('[data-panel]').forEach((button) => button.addEventListener('click', async () => {
@@ -1060,17 +1148,28 @@ import { renderFragmentMosaic } from "./collect-fragment-view.js";
       els[`collect-${key}`].classList.toggle('hidden', key !== selected);
     }
     if (selected !== 'play') {leaveMap(); questionPanel.hidden=true;}
-    if (selected === 'play' && map && game) {
-      mapReady = loadedFamily === game.card.family;
-      document.getElementById('collect-visual-hint').hidden=false;
-      els['collect-map'].hidden=false; exitButton.hidden=false; document.body.classList.add('collect-session-active');document.documentElement.classList.add('collect-map-active');
-      requestAnimationFrame(() => map.invalidateSize());
-      if (game.question && !game.finished) showQuestion(game.questionPayload);
+    if (selected === 'play' && game && !game.finished) {
+      pendingGame=game;leaveMap();questionPanel.hidden=true;
+      els['collect-next'].hidden=false;els['collect-next'].disabled=false;els['collect-next'].textContent='Reprendre la partie';
+      els['collect-game-status'].textContent='Une partie est en cours.';
     }
     if (selected === 'collection') {await loadCollection();reviews.refresh();}
+    if(selected==='social'&&!initialParams.get('profile')){await socialReady;document.querySelector('[data-community-tab="social"]')?.click();}
     if (selected === 'albums') {await loadAlbums();personalAlbums.load();reviews.refresh();}
     if (selected === 'play') { await loadAlbumOptions().catch(()=>{}); renderRankingGeography(); await Promise.all([loadWeeklyOptions(),loadWeeklyChallenge(),loadLeaderboard()]); }
   }));
+  function fitPublicAlbums() {
+    const grid = document.getElementById('collect-public-albums');
+    if (!grid?.clientWidth) return;
+    const albums = [...grid.children];
+    albums.forEach(album => album.classList.remove('collect-album-wide'));
+    const wide = albums.map(album => {
+      const title = album.querySelector('strong');
+      return title.getBoundingClientRect().height > parseFloat(getComputedStyle(title).lineHeight) * 2 + 1;
+    });
+    albums.forEach((album, index) => album.classList.toggle('collect-album-wide', wide[index]));
+  }
+  window.addEventListener('resize', () => requestAnimationFrame(fitPublicAlbums));
   async function loadPublicProfile(username) {
     const requestId = ++publicProfileRequest;
     const content = els['collect-profile-content'];
@@ -1132,6 +1231,7 @@ import { renderFragmentMosaic } from "./collect-fragment-view.js";
         const choices=stats.albums.filter(a=>albumFamily(a.slug)===family);
         if(geographic&&geoSelect.dataset.family!==family){geoSelect.innerHTML=choices.map(a=>`<option value="${escapeHtml(a.slug)}">${escapeHtml(a.name)}</option>`).join('');geoSelect.dataset.family=family;}
         document.getElementById('collect-public-albums').innerHTML=stats.albums.filter(a=>family?(albumFamily(a.slug)===family&&(!geographic||a.slug===geoSelect.value)):!a.slug.startsWith('street-district-')&&!a.slug.startsWith('street-arrondissement-')).map(a=>`<article class="collect-album"><button class="collect-album-open" data-public-album="${escapeHtml(a.slug)}"><strong>${escapeHtml(a.name)}</strong><span>${a.owned_active_card_count} / ${a.active_card_count} · ${percentage(a.owned_active_card_count,a.active_card_count)} %</span><small>Voir les lieux sur la carte →</small></button></article>`).join('');
+        fitPublicAlbums();
       };
       const openPublicAlbum=async slug=>{
         const current=++mapRequest;
@@ -1159,8 +1259,9 @@ import { renderFragmentMosaic } from "./collect-fragment-view.js";
   const detailDialog=document.createElement('dialog');
   detailDialog.className='collect-card-dialog';detailDialog.setAttribute('aria-label','Fiche de la carte');
   document.body.append(detailDialog);
-  let detailMap=null,detailRequest=0;
-  detailDialog.addEventListener('close',()=>{detailRequest++;detailMap?.remove();detailMap=null;});
+  let detailMap=null,detailBounds=null,detailRequest=0,detailOpener=null,detailScroll=0;
+  window.addEventListener('popstate',()=>{if(detailDialog.open&&!history.state?.caminoCardSheet)detailDialog.close();});
+  detailDialog.addEventListener('close',()=>{detailRequest++;detailMap?.remove();detailMap=null;detailBounds=null;if(history.state?.caminoCardSheet)history.back();detailOpener?.focus({preventScroll:true});window.scrollTo(0,detailScroll);});
   document.body.addEventListener('keydown',event=>{
     if (!['Enter',' '].includes(event.key) || !event.target.matches('.collect-card[data-card-id]')) return;
     event.preventDefault(); event.target.click();
@@ -1185,7 +1286,7 @@ import { renderFragmentMosaic } from "./collect-fragment-view.js";
         if(card)card.favorite=result.favorite;
         if(String(recentlyAwardedDetail?.id)===String(id))recentlyAwardedDetail.favorite=result.favorite;
         document.querySelectorAll(`[data-favorite-card-id="${id}"]`).forEach(button=>{button.setAttribute('aria-pressed',String(result.favorite));button.setAttribute('aria-label',result.favorite?'Retirer des favorites':'Ajouter aux favorites');button.innerHTML=(result.favorite?'★':'☆')+`<span class="sr-only">${result.favorite?'Favorite':'Ajouter aux favorites'}</span>`;button.disabled=false;});
-        if(!els['collect-collection'].classList.contains('hidden')){if(pagedCollection)loadCollection(false);else renderCollection();}}
+        if(!els['collect-collection'].classList.contains('hidden')){if(pagedCollection)loadCollection(false);else renderCollection();}if(document.body.classList.contains('approved-album-open'))albumBrowser?.refresh();personalAlbums.refreshActive();}
       catch(error){favoriteButton.disabled=false;showError(error.message);}
       return;
     }
@@ -1193,18 +1294,51 @@ import { renderFragmentMosaic } from "./collect-fragment-view.js";
     if(event.target.closest('button,a,input,select,textarea,summary') && !event.target.matches('[data-card-id]'))return;
     const publicView=Boolean(button.closest('#collect-profile-content'));
     const current=++detailRequest;
-    detailDialog.innerHTML='<button type="button" class="btn-secondary collect-detail-close">Fermer</button><div id="collect-detail-body">Chargement de la fiche…</div>';
+    detailDialog.innerHTML='<button type="button" class="btn-secondary collect-detail-close" aria-label="Fermer la fiche" title="Fermer">×</button><div id="collect-detail-body">Chargement de la fiche…</div>';
     detailDialog.querySelector('button').addEventListener('click',()=>detailDialog.close());
-    detailDialog.showModal();
+    if(!detailDialog.open){detailOpener=button;detailScroll=window.scrollY;history.pushState({...history.state,caminoCardSheet:true},'',location.href);detailDialog.showModal();}
     try {
       const path=publicView?`/api/collect/profiles/${encodeURIComponent(publicProfileName)}/cards/${button.dataset.cardId}`:`/api/collect/cards/${button.dataset.cardId}`;
-      const card=!publicView && String(recentlyAwardedDetail?.id)===button.dataset.cardId
+      const card=!publicView && String(recentlyAwardedDetail?.id)===button.dataset.cardId && recentlyAwardedDetail.wikipedia_place_url!==undefined
         ? recentlyAwardedDetail
         : await request(path);
       if(current!==detailRequest)return;
-      const stats=card.statistics||{};
-      document.getElementById('collect-detail-body').innerHTML=renderCard(card,publicView?publicRarityLabels:rarityLabels,!publicView,true)+(card.wikipedia_url?`<a class="collect-wikipedia-link" href="${escapeHtml(card.wikipedia_url)}" target="_blank" rel="noopener noreferrer" aria-label="Lire l’article Wikipédia"><span aria-hidden="true">W</span> Wikipédia</a>`:'')+`<details class="collect-rarity-help"><summary>Comprendre la rareté</summary><p>Commune à Épique : la difficulté au premier essai, réévaluée chaque mois après suffisamment de parties. Légendaire : carte à assembler par fragments. La rareté affichée ne représente pas une probabilité fixe de tirage.</p></details>`+(publicView?'':copyHistory(card))+`<p>${stats.attempts?`${percentage(stats.successes,stats.attempts)} % de placements réussis · ${stats.attempts} partie${Number(stats.attempts)>1?'s':''} Collect`:'Aucune tentative Collect enregistrée pour ce lieu.'}</p><div id="collect-detail-map" aria-label="Localisation de la carte"></div><p id="collect-detail-map-note"></p>${cardSources(card)}`;
-      await socialReady;if(socialApi&&current===detailRequest)await socialApi.mountCard(document.getElementById('collect-detail-body'),card,publicView,publicView?publicProfileName:null);
+      const detailBody=document.getElementById('collect-detail-body');
+      const tabs=[['card','Carte'],['copies',publicView?'Exemplaires':'Mes exemplaires'],['exchanges','Échanges']];
+      detailBody.className='collect-card-sheet';
+      detailBody.innerHTML=`<div class="collect-card-detail-visual">${renderCard(card,publicView?publicRarityLabels:rarityLabels,!publicView,true)}</div><div class="collect-card-detail-tools"><div class="collect-card-detail-tabs" role="tablist" aria-label="Informations sur la carte">${tabs.map(([key,title],index)=>`<button type="button" role="tab" id="collect-card-tab-${key}" aria-controls="collect-card-panel-${key}" aria-selected="${index===0}" tabindex="${index===0?0:-1}" data-card-tab="${key}">${title}</button>`).join('')}</div><section role="tabpanel" id="collect-card-panel-card" aria-labelledby="collect-card-tab-card" data-card-panel="card">${cardWikipedia(card)}<details class="collect-rarity-help"><summary>Comprendre la rareté</summary><p>Commune à Épique : la difficulté au premier essai, réévaluée chaque mois après suffisamment de parties. Légendaire : carte à assembler par fragments. La rareté affichée ne représente pas une probabilité fixe de tirage.</p></details><section class="collect-card-albums" aria-label="Albums contenant cette carte"><h3>Albums</h3><div data-card-album-list><p>Chargement des albums…</p></div></section><div id="collect-detail-map" aria-label="Localisation de la carte"></div><p id="collect-detail-map-note"></p>${cardSources(card)}</section><section role="tabpanel" id="collect-card-panel-copies" aria-labelledby="collect-card-tab-copies" data-card-panel="copies" hidden><p>Chargement des exemplaires…</p></section><section role="tabpanel" id="collect-card-panel-exchanges" aria-labelledby="collect-card-tab-exchanges" data-card-panel="exchanges" hidden><p>Chargement des échanges…</p></section></div>`;
+      const activateTab=key=>{
+        detailBody.querySelectorAll('[data-card-tab]').forEach(tab=>{const selected=tab.dataset.cardTab===key;tab.setAttribute('aria-selected',String(selected));tab.tabIndex=selected?0:-1;});
+        detailBody.querySelectorAll('[data-card-panel]').forEach(panel=>{panel.hidden=panel.dataset.cardPanel!==key;});
+        if(matchMedia('(max-width:900px)').matches)requestAnimationFrame(()=>detailBody.querySelector('.collect-card-detail-tools').scrollIntoView({block:'start',behavior:matchMedia('(prefers-reduced-motion:reduce)').matches?'instant':'smooth'}));
+        if(key==='card')requestAnimationFrame(()=>{detailMap?.invalidateSize();if(detailMap&&detailBounds)detailMap.fitBounds(detailBounds,{padding:[24,24],maxZoom:16});});
+      };
+      detailBody.querySelector('[data-card-exchange]')?.addEventListener('click',()=>{
+        activateTab('exchanges');
+        const tab=detailBody.querySelector('[data-card-tab="exchanges"]');
+        tab.focus({preventScroll:true});
+        detailBody.querySelector('.collect-card-detail-tools').scrollIntoView({block:'nearest',behavior:'smooth'});
+      });
+      detailBody.querySelector('[role="tablist"]').addEventListener('click',event=>{const tab=event.target.closest('[data-card-tab]');if(tab)activateTab(tab.dataset.cardTab);});
+      detailBody.querySelector('[role="tablist"]').addEventListener('keydown',event=>{
+        const buttons=[...detailBody.querySelectorAll('[data-card-tab]')],index=buttons.indexOf(event.target);
+        if(index<0||!['ArrowLeft','ArrowRight','Home','End'].includes(event.key))return;
+        event.preventDefault();const next=event.key==='Home'?0:event.key==='End'?buttons.length-1:(index+(event.key==='ArrowRight'?1:-1)+buttons.length)%buttons.length;
+        activateTab(buttons[next].dataset.cardTab);buttons[next].focus();
+      });
+      personalAlbums.mountCard(detailBody,card,{publicView,openStandard:async slug=>{
+        detailDialog.close();document.querySelector('[data-panel="albums"]').click();
+        await loadAlbumOptions();document.getElementById('collect-album-family').value=['street-district','street-arrondissement'].includes(albumFamily(slug))?albumFamily(slug):'';renderAlbums();await openAlbum(slug);
+      }});
+      await socialReady;
+      if(current!==detailRequest)return;
+      if(socialApi){
+        try{await socialApi.mountCard(detailBody,card,publicView,publicView?publicProfileName:null);}
+        catch(error){for(const key of ['copies','exchanges']){const panel=detailBody.querySelector(`[data-card-panel="${key}"]`);if(!panel.querySelector('.collect-card-management,.collect-social-card'))panel.textContent=error.message||'Ces informations ne peuvent pas être chargées.';}}
+      }else{
+        detailBody.querySelector('[data-card-panel="copies"]').innerHTML=publicView?'<p>Les exemplaires de cette collection ne sont pas disponibles.</p>':copyHistory(card)||'<p>Aucun exemplaire disponible.</p>';
+        detailBody.querySelector('[data-card-panel="exchanges"]').textContent='Les échanges ne sont pas disponibles pour le moment.';
+      }
       const [,data]=await Promise.all([window.loadCollectMapRuntime(),getFamilyMap(card.family)]);
       if(current!==detailRequest)return;
       const features=data.features.filter(f=>featureAnswer(card.family,f)===card.source_entity_id||featureAnswer(card.family,f)===card.name);
@@ -1212,7 +1346,8 @@ import { renderFragmentMosaic } from "./collect-fragment-view.js";
       detailMap=window.L.map('collect-detail-map',{preferCanvas:true});
       window.L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',{maxZoom:19,attribution:'Tiles © Esri'}).addTo(detailMap);
       const layer=window.L.geoJSON({type:'FeatureCollection',features},{style:{color:UI_THEME.mapCorrect,weight:5},pointToLayer:(_f,ll)=>window.L.circleMarker(ll,{radius:8,color:UI_THEME.mapCorrect})}).addTo(detailMap);
-      detailMap.fitBounds(layer.getBounds(),{padding:[24,24],maxZoom:16});
+      detailBounds=layer.getBounds();
+      detailMap.fitBounds(detailBounds,{padding:[24,24],maxZoom:16});
     }catch(error){if(current===detailRequest){const note=document.getElementById('collect-detail-map-note');(note||document.getElementById('collect-detail-body')).textContent=error.message;}}
   });
   document.getElementById('collect-profile-form').addEventListener('submit', event => {
@@ -1257,7 +1392,13 @@ import { renderFragmentMosaic } from "./collect-fragment-view.js";
   document.querySelector('.collect-shell').addEventListener('error',handleImageError,true);
   detailDialog.addEventListener('error',handleImageError,true);
 
-  els['collect-next'].addEventListener('click', ()=>startGame());
+  async function launchCollectExplicit(){
+    if(els['collect-next'].disabled||answering)return;
+    const uncertain=pendingAnswer();if(uncertain)pendingGame=uncertain.game;
+    await startGame();
+    if(uncertain&&game&&!game.finished){if(uncertain.kind==='question'){showQuestion(uncertain.game.questionPayload);document.querySelector(`[data-answer-index="${Number(uncertain.answerIndex)}"]`)?.click();}else{selectedAnswer=uncertain.answer;await submitAnswer();}}
+  }
+  els['collect-next'].addEventListener('click',launchCollectExplicit);
   function restoreMapInteraction() {
     if (!map || !game || game.finished || !document.body.classList.contains('collect-session-active')) return;
     if (!answering) exitButton.disabled = false;
@@ -1270,6 +1411,7 @@ import { renderFragmentMosaic } from "./collect-fragment-view.js";
   window.addEventListener('collect:quota-refresh', () => { if (authenticated) refreshQuota(); });
   window.addEventListener('pageshow',restoreMapInteraction);
   window.addEventListener('focus',restoreMapInteraction);
+  window.addEventListener('online',()=>{if(pendingAnswer()&&game&&!answering)submitAnswer();});
   async function initializeAuthenticatedPlay() {
     if(!token()){setCollectAuthentication(false);return;}
     els['collect-game-status'].textContent='Vérification de la connexion…';
@@ -1280,7 +1422,7 @@ import { renderFragmentMosaic } from "./collect-fragment-view.js";
       socialReady=(async()=>{
         const config=await request('/api/collect/v2/config').catch(()=>({enabled:false}));
         if(!config.enabled)return;
-        socialApi=await initSocial({request,refresh:async()=>{collectionPayload=null;pagedCollection=null;albumsPayload=null;albumsLoadedAt=0;await loadCollection();await loadAlbumOptions();renderAlbums();await loadLeaderboard();}});
+        socialApi=await initSocial({request,config,refresh:async()=>{collectionPayload=null;pagedCollection=null;albumsPayload=null;albumsLoadedAt=0;const current=new URLSearchParams(location.search).get('panel');if(current==='collection')await loadCollection();if(current==='albums'){await loadAlbumOptions();renderAlbums();}}});
         const ownershipSelect=document.getElementById('collect-filter-owned');for(const [value,text]of [['earned','Gagnées personnellement'],['trade','Obtenues par échange']]){const option=document.createElement('option');option.value=value;option.textContent=text;ownershipSelect.append(option);}
         if(publicProfileName&&!els['collect-profile-content'].querySelector('[data-v2-profile]'))await socialApi.attachProfile(els['collect-profile-content'],publicProfileName);
         if(['social','community'].includes(initialParams.get('panel')) && !publicUsername){document.querySelector('[data-panel="community"]').click();document.querySelector('[data-community-tab="social"]').click();}
@@ -1289,6 +1431,10 @@ import { renderFragmentMosaic } from "./collect-fragment-view.js";
       idle(()=>{prewarmCollect();if(!navigator.connection?.saveData)loadAlbumOptions().catch(()=>{});});
       try{const {game:pending}=await request('/api/collect/games/pending');if(pending){pendingGame=parseCollectGame(pending);els['collect-next'].textContent='Reprendre la partie';els['collect-game-status'].textContent='Une partie est en cours · reprends-la pour continuer.';}}catch(error){if(error.status!==404)showError(error.message);}
       loadWeeklyPlay();renderGoal();
+      if(/^[1-9]\d{0,17}$/.test(initialParams.get('card')||'')&&!publicUsername){const b=document.createElement('button');b.dataset.cardId=initialParams.get('card');document.body.append(b);b.click();b.remove();}
+      const uncertain=pendingAnswer();if(uncertain){pendingGame=uncertain.game;els['collect-next'].textContent='Reprendre la partie';els['collect-game-status'].textContent='Une réponse reste à confirmer. Reprends la partie pour retrouver son résultat.';}
+      if(initialParams.get("offer")){await socialReady;await socialApi?.openOffer(initialParams.get("offer"));}
+
 
     }catch(_error){setCollectAuthentication(false);}
   }

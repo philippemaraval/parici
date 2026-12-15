@@ -9,7 +9,7 @@ const {
   resolveStreetGroups,
   rewardDecision,
 } = require("./domains/collect/rules");
-async function getCollectQuota(userId, client = pool) {
+async function getCollectQuota(userId, client = pool, cardId = null) {
   const quotaTable = require("./domains/collect-social/service").schemaEnabled()
     ? "collect_awards"
     : "card_copies";
@@ -20,6 +20,9 @@ async function getCollectQuota(userId, client = pool) {
        FROM collect_config WHERE key = 'reward_quota'
      )
      SELECT COUNT(cp.id)::int AS copies,
+            (SELECT COUNT(*)::int FROM card_copies owned
+             LEFT JOIN collect_card_merges merged ON merged.source_card_id=owned.card_id
+             WHERE owned.user_id=$1 AND COALESCE(merged.canonical_card_id,owned.card_id)=$2) AS owned_copies,
             (SELECT MIN(cp2.obtained_at + make_interval(mins => config.window_minutes))
              FROM ${quotaTable} cp2
              WHERE cp2.user_id = $1 AND cp2.source = 'collect'
@@ -28,10 +31,11 @@ async function getCollectQuota(userId, client = pool) {
      FROM config LEFT JOIN ${quotaTable} cp ON cp.user_id = $1 AND cp.source = 'collect'
        AND cp.obtained_at > clock_timestamp() - make_interval(mins => config.window_minutes)
      GROUP BY config.quota_limit, config.window_minutes`,
-    [userId],
+    [userId, cardId],
   );
   const row = result.rows[0] || {};
   return {
+    ...(cardId == null ? {} : { ownedCopies: Number(row.owned_copies || 0) }),
     copies: Number(row.copies || 0),
     limit: Number(row.quota_limit || 4),
     windowMinutes: Number(row.window_minutes || 20),
@@ -367,12 +371,13 @@ async function drawCollectGame(userId, random, streetGroups, client) {
     "INSERT INTO collect_games(id, user_id, card_id, max_attempts) VALUES ($1, $2, $3, $4)",
     [gameId, userId, card.id, maxAttempts],
   );
-  const quota = await getCollectQuota(userId, client);
+  const { ownedCopies, ...quota } = await getCollectQuota(userId, client, card.id);
   return {
     gameId,
     maxAttempts,
     guesses: [],
     card: {
+      ownedCopies,
       family: card.family,
       name: card.name,
       imageReference:
@@ -385,6 +390,7 @@ async function drawCollectGame(userId, random, streetGroups, client) {
 
 async function collectGamePayload(client, row, userId) {
   const content = collectCardContent(row);
+  const { ownedCopies, ...quota } = await getCollectQuota(userId, client, row.card_id || row.id);
   return {
     gameId: row.game_id || row.id,
     resumed: true,
@@ -402,6 +408,7 @@ async function collectGamePayload(client, row, userId) {
       }),
     ),
     card: {
+      ownedCopies,
       family: row.family,
       name: row.name,
       imageReference: content.image_reference || "/apple-touch-icon.png",
@@ -410,7 +417,7 @@ async function collectGamePayload(client, row, userId) {
     ...(row.question_snapshot
       ? { questionPayload: publicCollectQuestion(row.question_snapshot) }
       : {}),
-    quota: await getCollectQuota(userId, client),
+    quota,
   };
 }
 async function abandonCollectGame(userId, gameId, client = pool) {

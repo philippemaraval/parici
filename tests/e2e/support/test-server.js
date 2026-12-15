@@ -47,7 +47,11 @@ async function handleApi(request, response) {
 
   const url = new URL(request.url, "http://127.0.0.1:3000");
   if (url.pathname === "/api/health" || url.pathname === "/api/ready") {
-    return json(response, 200, { ok: true, database: "ready" });
+    return json(response, 200, {
+      ok: true,
+      database: "ready",
+      collectApiVersion: 4,
+    });
   }
   if (url.pathname === "/api/register" && request.method === "POST") {
     const payload = await body(request);

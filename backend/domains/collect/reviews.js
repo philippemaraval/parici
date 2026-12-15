@@ -116,6 +116,14 @@ async function present(db, client, session, game) {
     card: {
       family: game.family,
       name: game.name,
+      ownedCopies: Number(
+        (
+          await client.query(
+            `SELECT COUNT(*)::int AS n FROM card_copies cp LEFT JOIN collect_card_merges m ON m.source_card_id=cp.card_id WHERE cp.user_id=$1 AND COALESCE(m.canonical_card_id,cp.card_id)=$2`,
+            [session.user_id, game.card_id],
+          )
+        ).rows[0].n,
+      ),
       imageReference: content.image_reference || "/apple-touch-icon.png",
       imageAttribution: content.image_attribution,
     },

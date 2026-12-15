@@ -51,6 +51,8 @@ module.exports = [
   },
   {
     files: [
+      "src/public/js/album-card-browser.js",
+      "src/public/js/install-shared.js",
       "src/public/js/camino-art.js",
       "src/public/js/site-experience.js",
       "src/public/js/experience-numbers.js",

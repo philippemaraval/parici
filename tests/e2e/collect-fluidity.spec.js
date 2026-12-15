@@ -140,6 +140,33 @@ test("Collect indexes selections and builds a large map cooperatively", async ({
   expect(answer).toBeUndefined();
   await click(1);
   await expect.poll(() => answer?.answerEntityId).toBe("street-1");
+  await expect(page.locator("#collect-guess-history tbody tr")).toHaveCount(1);
+  await page.route("**/api/collect/games/*/answer", (route) =>
+    route.fulfill({
+      json: {
+        correct: true,
+        rewardGranted: false,
+        ownedCount: 0,
+        quota: { copies: 0, limit: 4 },
+        card: {
+          family: "street",
+          name: "Rue 0",
+          sourceEntityId: "street-0",
+          rarity: 1,
+        },
+      },
+    }),
+  );
+  await click(0);
+  await click(0);
+  await expect(page.locator("body")).toHaveClass(/approved-collect-result/);
+  await page.evaluate(() => {
+    window.styleUpdates = 0;
+  });
+  await page.locator("#collect-next").click();
+  await expect(page.locator("body")).toHaveClass(/collect-session-active/);
+  const replayStyles = await page.evaluate(() => window.styleUpdates);
+  expect(replayStyles).toBeLessThan(10);
   expect(downloads).toBe(1);
   expect(errors).toEqual([]);
   console.log(
@@ -149,6 +176,7 @@ test("Collect indexes selections and builds a large map cooperatively", async ({
       launchMs,
       paths: metrics.paths,
       selectionStyles,
+      replayStyles,
     }),
   );
 });

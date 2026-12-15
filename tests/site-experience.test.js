@@ -30,9 +30,9 @@ test("recovery email collection links to a clear privacy notice", () => {
   const forgotPassword = read("forgot-password.html");
   const privacy = read("confidentialite.html");
 
-  assert.match(index, /Utilisé uniquement pour récupérer votre compte/);
+  assert.match(index, /Utilisé uniquement pour récupérer ton compte/);
   assert.match(index, /href="\/confidentialite\.html"/);
-  assert.match(forgotPassword, /uniquement à vérifier votre demande et à envoyer le lien/);
+  assert.match(forgotPassword, /uniquement à vérifier ta demande et à envoyer le lien/);
   assert.match(forgotPassword, /href="\/confidentialite\.html"/);
   assert.match(privacy, /n’est utilisée à aucune autre fin/);
   assert.match(privacy, /ni publicité, ni prospection commerciale, ni revente/);

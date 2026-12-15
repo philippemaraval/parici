@@ -101,6 +101,7 @@ async function minifiedSource(relativePath, loader) {
   const source = fs.readFileSync(path.join(ROOT, relativePath), "utf8");
   const result = await esbuild.transform(source, {
     loader,
+    charset: "utf8",
     minify: true,
     target: loader === "js" ? "es2020" : undefined,
     legalComments: "none",
@@ -132,8 +133,15 @@ async function fingerprintProductionAssets() {
   });
   const experienceEntry = Object.entries(experienceBuild.metafile.outputs)
     .find(([, metadata]) => metadata.entryPoint?.endsWith("site-experience.js"));
-  const experienceJsUrl = `/assets/${path.basename(experienceEntry[0])}`;
+  const experienceRuntimeUrl = `/assets/${path.basename(experienceEntry[0])}`;
+  // Let the game and navigation become interactive before optional animations.
+  const experienceJsUrl = writeFingerprintedAsset(
+    "site-experience-loader", "js",
+    `const start=()=>import(${JSON.stringify(experienceRuntimeUrl)});const schedule=()=>{if("requestIdleCallback"in window)requestIdleCallback(start,{timeout:500});else setTimeout(start,0)};if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",schedule,{once:true});else schedule();`,
+    assetManifest,
+  );
   assetManifest["site-experience.js"] = experienceJsUrl;
+  assetManifest["site-experience-runtime.js"] = experienceRuntimeUrl;
   const experienceCssUrl = writeFingerprintedAsset(
     "site-experience", "css",
     await minifiedSource("src/public/css/site-experience.css", "css"),
@@ -141,6 +149,7 @@ async function fingerprintProductionAssets() {
   );
   const mainBundle = await esbuild.build({
     entryPoints: [FRONTEND_ENTRY],
+    charset: "utf8",
     bundle: true,
     format: "esm",
     splitting: true,
@@ -162,6 +171,7 @@ async function fingerprintProductionAssets() {
     assetManifest,
   );
   fs.writeFileSync(path.join(DIST_DIR,"main.js"),`import(${JSON.stringify(mainUrl)});`);
+  const scoreSyncUrl = writeFingerprintedAsset("score-sync", "js", await minifiedSource("src/public/js/score-sync.js", "js"), assetManifest);
   const dataRulesUrl = writeFingerprintedAsset(
     "data-rules",
     "js",
@@ -269,10 +279,12 @@ async function fingerprintProductionAssets() {
   const navigationSource = (await minifiedSource("src/public/js/site-navigation.js", "js")).replace(/\/src\/public\/js\/site-menu\.js(?:\?[^"']*)?/, menuUrl);
   const navigationUrl = writeFingerprintedAsset("site-navigation", "js", navigationSource, assetManifest);
   const gesturesUrl = writeFingerprintedAsset("page-gestures", "js", await minifiedSource("src/public/js/page-gestures.js", "js"), assetManifest);
+  const navigation = require("../src/public/js/site-navigation.js");
   for (const page of DIST_INCLUDE.filter(file => file.endsWith(".html"))) {
     const file = path.join(DIST_DIR, page);
     if (!fs.existsSync(file)) continue;
     let html = fs.readFileSync(file, "utf8");
+    html = html.replace(/(<nav\b[^>]*class="[^"]*\bsite-nav\b[^"]*"[^>]*>)[\s\S]*?<\/nav>/, (_, opening) => opening + navigation + "</nav>");
     for (const [source, target] of [["/src/public/js/site-navigation.js", navigationUrl], ["/src/public/js/page-gestures.js", gesturesUrl], ["/src/public/js/site-shell.js", siteShellJsUrl], ["/src/public/css/site-shell.css", siteShellCssUrl]]) html = replaceAssetReference(html, source, target);
     fs.writeFileSync(file, html);
   }
@@ -352,6 +364,7 @@ async function fingerprintProductionAssets() {
   indexHtml = replaceAssetReference(indexHtml, "/src/public/css/site-shell.css", siteShellCssUrl);
   indexHtml = replaceAssetReference(indexHtml, "/src/public/js/map-dependencies.js", mapDependenciesUrl);
   indexHtml = replaceAssetReference(indexHtml, "data_rules.js", dataRulesUrl);
+  indexHtml = replaceAssetReference(indexHtml, "/src/public/js/score-sync.js", scoreSyncUrl);
   indexHtml = replaceAssetReference(indexHtml, "main.js", mainUrl);
   indexHtml=indexHtml.replace(`<script defer src="${mainUrl}"`,`<script type="module" src="${mainUrl}"`);
   fs.writeFileSync(indexPath, indexHtml);
@@ -381,6 +394,9 @@ async function fingerprintProductionAssets() {
   }
   updateExperienceAssets(DIST_DIR);
 
+  const approvedCssUrl=writeFingerprintedAsset('approved-ui','css',await minifiedSource('src/public/css/approved-ui.css','css'),assetManifest);
+  const approvedJsUrl=writeFingerprintedAsset('approved-ui','js',await minifiedSource('src/public/js/approved-ui.js','js'),assetManifest);
+  for(const page of DIST_INCLUDE.filter(name=>name.endsWith('.html'))){const file=path.join(DIST_DIR,page);if(!fs.existsSync(file))continue;const html=fs.readFileSync(file,'utf8');fs.writeFileSync(file,replaceAssetReference(replaceAssetReference(html,'/src/public/css/approved-ui.css',approvedCssUrl),'/src/public/js/approved-ui.js',approvedJsUrl));}
   fs.writeFileSync(
     path.join(DIST_DIR, "asset-manifest.json"),
     `${JSON.stringify(assetManifest, null, 2)}\n`,

@@ -9,9 +9,11 @@ const catalog = JSON.parse(
 );
 const stationNames = new Set(catalog.features.map((f) => f.properties.name));
 
-async function choose(page, control, value) {
-  await page.locator(`#${control}-select-button`).click();
-  await page.locator(`#${control}-select-list [data-value="${value}"]`).click();
+async function choose(page, zone, mode) {
+  await page.locator(".approved-modify").click();
+  const sheet = page.locator(".approved-setup-dialog");
+  await sheet.locator(`[data-value="${zone}"]`).click();
+  await sheet.locator(`[data-value="${mode}"]`).click();
 }
 
 test.beforeEach(async ({ page }) => {
@@ -27,8 +29,7 @@ for (const gameType of ["classique", "marathon", "chrono"]) {
     await expect(page.locator("#map-status")).toHaveText("Carte OK", {
       timeout: 20000,
     });
-    await choose(page, "mode", "stations-metro");
-    await choose(page, "game-mode", gameType);
+    await choose(page, "stations-metro", gameType);
     await page.locator("#restart-btn").click();
     await expect
       .poll(async () =>
@@ -64,11 +65,11 @@ test("switching between monuments and stations keeps their catalogues separate, 
     ["monuments", null],
     ["stations-metro", 321],
   ]) {
-    if (!(await page.locator("#mode-select-button").isVisible())) {
+    if (await page.locator("#lecture-back-btn").isVisible()) {
       await page.locator("#lecture-back-btn").click();
     }
-    await choose(page, "mode", zone);
-    await choose(page, "game-mode", "lecture");
+    await choose(page, zone, "lecture");
+    await page.locator("#restart-btn").click();
     const search = page.locator("#lecture-search-input");
     if (zone === "stations-metro") {
       await expect(search).toHaveAttribute(
@@ -127,7 +128,7 @@ test("authenticated metro game submits only stations and records a station answe
   await expect(page.locator("#map-status")).toHaveText("Carte OK", {
     timeout: 20000,
   });
-  await choose(page, "mode", "stations-metro");
+  await choose(page, "stations-metro", "classique");
   await page.locator("#restart-btn").click();
   await expect.poll(() => selection?.mode).toBe("stations-metro");
   expect(new Set(selection.availableNames)).toEqual(stationNames);

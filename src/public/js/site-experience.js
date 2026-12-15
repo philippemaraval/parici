@@ -1,3 +1,6 @@
+import { buildSessionShareText } from '../../session-share.js';
+window.CaminoShareTextBuilder=buildSessionShareText;
+import { initSharedInstall } from './install-shared.js';
 const numericSelector = [
   "#score",
   "#weighted-score",
@@ -103,7 +106,12 @@ function updateNavigation() {
       url.pathname === "/"
         ? url.searchParams.get("view") || "home"
         : url.pathname.split("/").pop()?.replace(".html", "");
-    if (destination === current) link.setAttribute("aria-current", "page");
+    const active = ["daily", "camino"].includes(current)
+      ? "home"
+      : current === "collect" && !location.search.includes("panel=collection")
+        ? "home"
+        : current;
+    if (destination === active) link.setAttribute("aria-current", "page");
     else link.removeAttribute("aria-current");
   });
 }
@@ -168,3 +176,5 @@ matchMedia("(prefers-reduced-motion: reduce)").addEventListener(
 document.addEventListener("toggle", schedule, true);
 document.documentElement.dataset.experienceReady = "true";
 schedule();
+
+initSharedInstall();

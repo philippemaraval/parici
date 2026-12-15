@@ -1,4 +1,4 @@
-import { getDailySuccessComment } from "./daily-runtime.js";
+import { dailyShareName, getDailySuccessComment } from "./daily-runtime.js";
 export function handleDailyShareImageRuntime({
   result,
   dailyTargetData,
@@ -25,7 +25,7 @@ export function handleDailyShareImageRuntime({
   const height = canvas.height;
   const centerX = width / 2;
   const resultLabel = result.success ? result.attempts : "X";
-  const streetName = dailyTargetData.streetName || "Rue inconnue";
+  const streetName = dailyShareName(dailyTargetData);
   const dateLabel = getDailyShareDateLabel(dailyTargetData?.date);
   const minDistance =
     dailyGuessHistory.length > 0
@@ -432,7 +432,7 @@ export function handleDailyShareImageRuntime({
         try {
           await navigator.share({
             title: "Parici - Défi Quotidien",
-            text: `${dailyTargetData.streetName} • ${resultLabel}/7\nEssaie de faire mieux sur parici-ajm.pages.dev`,
+            text: `${streetName} • ${resultLabel}/7\nEssaie de faire mieux sur parici-ajm.pages.dev`,
             files: [file],
           });
           showMessage("Partagé !", "success");

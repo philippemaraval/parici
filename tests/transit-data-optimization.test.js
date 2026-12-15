@@ -69,6 +69,8 @@ test("a transport session loads its lines before starting the game", async () =>
   let loaded = false;
   const context = vm.createContext({
     sessionLaunchPending: false,
+    approvedRestoring: false,
+    readApprovedSession: () => null,
     isSessionRunning: false,
     currentUser: null,
     getZoneMode: () => "lignes-transports-idf",

@@ -119,10 +119,11 @@ test("Parici transport zone accepts a real click beside the thin visible stroke"
   await expect(page.locator("#map-status")).toHaveText("Carte OK", {
     timeout: 20000,
   });
-  await page.locator("#mode-select-button").click();
+  await page.locator(".approved-modify").click();
   await page
-    .locator('#mode-select-list [data-value="lignes-transports-idf"]')
+    .locator('.approved-setup-dialog [data-value="lignes-transports-idf"]')
     .click();
+  await page.locator('.approved-setup-dialog [data-value="classique"]').click();
   await page.locator("#restart-btn").click();
   await expect(page.locator("#target-street")).toHaveText("Transport test");
   await centerVisibleLine(page, "transportTestMap");

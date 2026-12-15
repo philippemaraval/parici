@@ -1,3 +1,4 @@
+const { dailyDateKey } = require("./daily-clock");
 const adminContent = require("./domains/admin/content");
 const express = require('express');
 const cors = require('cors');
@@ -23,6 +24,7 @@ const {
     readFirstDefinedEnv,
 } = require('./config');
 const asyncHandler = require('./http/async-handler');
+const {createAsyncTtlCache, readAsyncTtlCache, invalidateAsyncTtlCache} = require('./http/async-ttl-cache');
 const { installOpenApi } = require('./openapi');
 const { domains } = require('./domains/registry');
 const { createProfileRepository } = require('./domains/profiles/repository');
@@ -227,62 +229,6 @@ if (!JWT_SECRET_KEY) {
 }
 
 const EFFECTIVE_JWT_SECRET = JWT_SECRET_KEY || crypto.randomBytes(32).toString('hex');
-
-function cloneJsonValue(value) {
-    if (value === null || value === undefined) {
-        return value;
-    }
-    return JSON.parse(JSON.stringify(value));
-}
-
-function createAsyncTtlCache(ttlMs) {
-    return {
-        ttlMs: Math.max(0, Number(ttlMs) || 0),
-        value: null,
-        expiresAt: 0,
-        inflight: null,
-        key: '',
-    };
-}
-
-async function readAsyncTtlCache(cache, loader, { key = '', force = false } = {}) {
-    const now = Date.now();
-    const hasFreshValue =
-        !force &&
-        cache.value !== null &&
-        cache.key === key &&
-        cache.expiresAt > now;
-    if (hasFreshValue) {
-        return cloneJsonValue(cache.value);
-    }
-
-    if (cache.inflight && cache.key === key) {
-        const pendingValue = await cache.inflight;
-        return cloneJsonValue(pendingValue);
-    }
-
-    cache.key = key;
-    cache.inflight = Promise.resolve()
-        .then(loader)
-        .then((value) => {
-            cache.value = cloneJsonValue(value);
-            cache.expiresAt = Date.now() + cache.ttlMs;
-            return cache.value;
-        })
-        .finally(() => {
-            cache.inflight = null;
-        });
-
-    const value = await cache.inflight;
-    return cloneJsonValue(value);
-}
-
-function invalidateAsyncTtlCache(cache) {
-    cache.value = null;
-    cache.expiresAt = 0;
-    cache.inflight = null;
-    cache.key = '';
-}
 
 function invalidatePublicContentCache() {
     invalidateAsyncTtlCache(publicContentCache);
@@ -940,10 +886,7 @@ function getDateKeyInZone(timeZone) {
 }
 
 function getDailyDateKey(date = new Date()) {
-    return getTimePartsInZone(
-        new Date(date.getTime() - DAILY_ROLLOVER_HOUR * 60 * 60 * 1000),
-        DAILY_TIMEZONE
-    ).dateStr;
+    return dailyDateKey(date, { timeZone: DAILY_TIMEZONE, rolloverHour: DAILY_ROLLOVER_HOUR });
 }
 
 function shiftIsoDateKey(dateKey, dayOffset) {
@@ -3382,7 +3325,7 @@ app.get('/api/admin/site-reports',authenticateToken,requireAdminUser,asyncHandle
 }));
 app.get('/api/site/notifications',authenticateToken,asyncHandler(async(req,res)=>{
     res.setHeader('Cache-Control','private, no-store');
-    return res.json(await require('./domains/site-shell/service').inbox(db,req.user.id,getDailyDateKey()));
+    return res.json(await require('./domains/site-shell/service').inbox(db,req.user.id,{timeZone:DAILY_TIMEZONE,rolloverHour:DAILY_ROLLOVER_HOUR}));
 }));
 app.post('/api/site/notifications/open',authenticateToken,asyncHandler(async(req,res)=>{
     res.setHeader('Cache-Control','private, no-store');

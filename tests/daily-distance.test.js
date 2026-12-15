@@ -79,7 +79,7 @@ test("daily target hides the homonym quartier suffix while the game is active", 
     /const dailyDisplayStreetName = e\.displayStreetName \|\| e\.streetName/,
   );
   assert.match(source, /l\.textContent = r \? e\.streetName : dailyDisplayStreetName/);
-  assert.match(source, /Trouvez : \$\{dailyDisplayStreetName\}/);
+  assert.match(source, /Trouve : \$\{dailyDisplayStreetName\}/);
 });
 
 test("feature collection midpoint is the point halfway along the whole street length", () => {

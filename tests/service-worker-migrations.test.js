@@ -87,7 +87,7 @@ test("le service worker migre plusieurs générations de caches sans toucher aux
     "camino-paris-v20",
   ]);
   assert.equal(deleted.includes("unrelated-application-cache"), false);
-  assert.deepEqual(navigated, ["https://camino.test/?view=camino"]);
+  assert.deepEqual(navigated, [], "An update never reloads an active page");
 
   const freshHandlers = new Map();
   const freshClients = {

@@ -1,3 +1,4 @@
+const INSTALLED_KEY = "camino_app_installed";
 const INSTALL_BANNER_SEEN_KEY = "camino_paris_install_banner_seen";
 const INSTALL_BANNER_REMIND_AT_KEY = "camino_paris_install_banner_remind_at";
 
@@ -10,6 +11,7 @@ const COARSE_POINTER_QUERY = "(pointer: coarse)";
 
 let deferredInstallPromptEvent = null;
 let installPromptInitialized = false;
+let installedInSession = false;
 
 function readStorage(key) {
   try {
@@ -65,11 +67,10 @@ function setIosSheetVisibility(show) {
 }
 
 function isStandaloneDisplayMode(isStandaloneDisplayModeFn) {
-  if (typeof isStandaloneDisplayModeFn !== "function") {
-    return false;
-  }
   try {
-    return !!isStandaloneDisplayModeFn();
+    return window.navigator.standalone === true ||
+      ["standalone", "minimal-ui", "window-controls-overlay"].some(mode => window.matchMedia?.(`(display-mode: ${mode})`).matches) ||
+      Boolean(isStandaloneDisplayModeFn?.());
   } catch (error) {
     return false;
   }
@@ -114,7 +115,12 @@ function isInstallSupportedForCurrentDevice() {
 }
 
 function isInstalled(isStandaloneDisplayModeFn) {
-  return isStandaloneDisplayMode(isStandaloneDisplayModeFn);
+  if (isStandaloneDisplayMode(isStandaloneDisplayModeFn)) {
+    installedInSession = true;
+    writeStorage(INSTALLED_KEY, "1");
+    return true;
+  }
+  return installedInSession || readStorage(INSTALLED_KEY) === "1";
 }
 
 function showBannerIfEligible(isStandaloneDisplayModeFn) {
@@ -125,7 +131,7 @@ function showBannerIfEligible(isStandaloneDisplayModeFn) {
   }
 
   const installed = isInstalled(isStandaloneDisplayModeFn);
-  const eligibleContext = isMobileWebContext() && !installed;
+  const eligibleContext = !installed && (isMobileWebContext() || Boolean(deferredInstallPromptEvent));
   const canInstall = eligibleContext && isInstallSupportedForCurrentDevice();
 
   setHidden(sticky, !canInstall);
@@ -199,7 +205,7 @@ async function handleInstallAction({ isStandaloneDisplayModeFn, showMessage }) {
 
   if (typeof showMessage === "function") {
     showMessage(
-      "Pour installer, ouvrez le menu du navigateur puis choisissez “Installer l’application”.",
+      "Pour installer, ouvre le menu du navigateur puis choisis “Installer l’application”.",
       "info",
     );
   }
@@ -245,6 +251,8 @@ export function initInstallPrompt({ isStandaloneDisplayModeFn, showMessage } = {
     });
 
     window.addEventListener("appinstalled", () => {
+      installedInSession = true;
+      writeStorage(INSTALLED_KEY, "1");
       deferredInstallPromptEvent = null;
       scheduleReminder(INSTALLED_REMIND_DELAY_MS);
       hideInstallBanner();
@@ -252,6 +260,8 @@ export function initInstallPrompt({ isStandaloneDisplayModeFn, showMessage } = {
       refreshUI();
     });
 
+    window.matchMedia?.("(display-mode: standalone)").addEventListener?.("change", refreshUI);
+    window.addEventListener("storage", event => { if (event.key === INSTALLED_KEY) refreshUI(); });
     window.addEventListener("resize", refreshUI, { passive: true });
     window.addEventListener("orientationchange", refreshUI);
   }

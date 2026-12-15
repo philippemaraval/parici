@@ -106,6 +106,12 @@ test("album targets persist, switch, and can be removed on desktop and mobile", 
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
   await page.goto("/collect.html?panel=albums");
+  const open = async (slug) => {
+    const back = page.locator("#collect-album-close");
+    if (await back.isVisible()) await back.click();
+    await page.locator(`[data-album="${slug}"]`).click();
+  };
+  await open("streets");
   const streets = page.locator('[data-target-album="streets"]').first();
   await streets.click();
   await expect(streets).toHaveText("Album ciblé");
@@ -113,14 +119,18 @@ test("album targets persist, switch, and can be removed on desktop and mobile", 
   await expect(page.locator("#collect-target-summary")).toContainText("20 %");
   await expect(page.locator("#collect-target-name")).toContainText("2/10");
   await page.reload();
+  await open("streets");
   await expect(
     page.locator('[data-target-album="streets"]').first(),
   ).toHaveText("Album ciblé");
+  await open("monuments");
   await page.locator('[data-target-album="monuments"]').first().click();
   await expect(page.locator("#collect-target-name")).toContainText("Monuments");
+  await open("streets");
   await expect(
     page.locator('[data-target-album="streets"]').first(),
   ).toHaveText("Compléter cet album");
+  await open("districts");
   await expect(
     page.locator('[data-target-album="districts"]').first(),
   ).toBeDisabled();
@@ -138,6 +148,7 @@ test("album targets persist, switch, and can be removed on desktop and mobile", 
     path: info.outputPath("collect-target.png"),
     fullPage: true,
   });
+  await page.locator("#collect-album-close").click();
   await page.locator("#collect-target-remove").click();
   await expect(page.locator("#collect-target-summary")).toBeHidden();
   expect(state.writes).toEqual(["streets", "monuments", ""]);

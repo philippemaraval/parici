@@ -1,3 +1,4 @@
+import { copyTextToClipboard } from "./clipboard.js";
 import { parseVerifiedSession } from "./types/api-boundaries.js";
 import { renderReminderControl, setReminderStatus, reminderBlockReason } from "./public/js/reminder-control.js";
 import { reviewMapFeatures } from "./map-review.js";
@@ -74,16 +75,15 @@ import { initInstallPrompt } from "./install-prompt.js";
 import { toggleHaptics, triggerHaptic, updateHapticsUI } from "./haptics.js";
 import {
   formatDailyDistanceForShare,
-  getDailyGuessesStorageKey,
-  getDailyMetaStorageKey,
+  dailyStorageKeys,
+  migrateDailyStorage,
   getDailyShareDateLabelFromDate as getDailyShareDateLabel,
   getDirectionArrow,
   getTodayDailyStorageDate,
 } from "./daily.js";
 import {
   buildSessionShareText,
-  copySessionShareText,
-  shareSessionShareText,
+  shareSessionImage,
 } from "./session-share.js";
 import {
   cleanOldDailyGuessStorageRuntime,
@@ -680,7 +680,7 @@ async function ensureCurrentPushSubscription(registration, config) {
 }
 
 function handleReminderAuthError() {
-  setDailyReminderStatus("Session expirée. Reconnectez-vous pour gérer les rappels.", "error");
+  setDailyReminderStatus("Session expirée. Reconnecte-toi pour gérer les rappels.", "error");
   setDailyReminderButtons({
     canEnable: false,
     canDisable: false,
@@ -841,7 +841,7 @@ async function refreshDailyReminderControls() {
   }
 
   if (!registration) {
-    setDailyReminderStatus("Service worker indisponible. Rechargez la page.", "error");
+    setDailyReminderStatus("Service worker indisponible. Recharge la page.", "error");
     setDailyReminderButtons({ canEnable: false, canDisable: false, loading: false });
     return;
   }
@@ -991,7 +991,7 @@ function requestDailyReminderAfterCompletedDaily() {
 async function enableDailyReminder(options = {}) {
   const { permissionPromise = null, automatic = false } = options;
   if (!(currentUser && currentUser.token)) {
-    showMessage("Connectez-vous pour activer le rappel Daily.", "warning");
+    showMessage("Connecte-toi pour activer le rappel Daily.", "warning");
     return;
   }
 
@@ -1058,7 +1058,7 @@ async function enableDailyReminder(options = {}) {
     console.warn("Enable daily reminder failed:", error);
     if (isAuthStatus(error?.status)) {
       handleReminderAuthError();
-      showMessage("Session expirée. Reconnectez-vous puis réessayez.", "warning");
+      showMessage("Session expirée. Reconnecte-toi puis réessaie.", "warning");
     } else {
       showMessage(
         `${automatic ? "Activation automatique impossible" : "Impossible d'activer le rappel Daily"}: ${getReminderErrorMessage(error, "erreur serveur")}.`,
@@ -1111,7 +1111,7 @@ async function disableDailyReminder() {
     console.warn("Disable daily reminder failed:", error);
     if (isAuthStatus(error?.status)) {
       handleReminderAuthError();
-      showMessage("Session expirée. Reconnectez-vous puis réessayez.", "warning");
+      showMessage("Session expirée. Reconnecte-toi puis réessaie.", "warning");
     } else {
       showMessage(`Impossible de désactiver le rappel Daily: ${getReminderErrorMessage(error, "erreur serveur")}.`, "error");
     }
@@ -1747,37 +1747,6 @@ function buildFriendChallengeShareUrl(challenge) {
   return url.toString();
 }
 
-async function copyTextToClipboard(text) {
-  const value = String(text || "").trim();
-  if (!value) {
-    return !1;
-  }
-  if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
-    try {
-      await navigator.clipboard.writeText(value);
-      return !0;
-    } catch (error) {
-      // Fallback below.
-    }
-  }
-  const input = document.createElement("textarea");
-  input.value = value;
-  input.setAttribute("readonly", "readonly");
-  input.style.position = "fixed";
-  input.style.opacity = "0";
-  input.style.pointerEvents = "none";
-  document.body.appendChild(input);
-  input.select();
-  let copied = !1;
-  try {
-    copied = document.execCommand("copy");
-  } catch (error) {
-    copied = !1;
-  }
-  document.body.removeChild(input);
-  return copied;
-}
-
 function findCustomSelectItemByValue(listEl, value) {
   if (!listEl) return null;
   const target = String(value || "");
@@ -1824,6 +1793,20 @@ function syncGameModeSelectButton() {
   }
 }
 
+function refreshConfiguredStreetStyles() {
+streetsLayer &&
+        streetLayersById.size &&
+        streetLayersById.forEach((e) => {
+          const t = getBaseStreetStyle(e),
+            r = t.weight > 0;
+          if (IS_TOUCH_DEVICE && r && !e.touchBuffer) {
+            addTouchBufferForLayer(e);
+          }
+          (e.setStyle({ color: t.color, weight: t.weight }),
+            (e.options.interactive = r),
+            e.touchBuffer && (e.touchBuffer.options.interactive = r && !!e.touchBuffer));
+        });
+}
 function setZoneModeSelection(mode) {
   const select = document.getElementById("mode-select");
   if (!select || !mode) return;
@@ -1851,7 +1834,7 @@ function setGameModeSelection(gameMode) {
       updateLayoutSessionState());
   updateGameModeControls();
   list && ((list.scrollTop = 0), list.classList.remove("visible"));
-  "lecture" === gameMode && requestAnimationFrame(() => prepareAndStartNewSession());
+  updateStartStopButton();
 }
 
 function setArrondissementSelectionByName(arrondissementName) {
@@ -1904,7 +1887,7 @@ function updateFriendChallengeToggleUI() {
   const serialCode = formatFriendChallengeSerial(activeFriendChallenge?.serialNumber) || activeFriendChallenge?.serialCode || "";
   const creatorLabel = getFriendChallengeCreatorLabel(activeFriendChallenge);
   button.classList.toggle("is-on", isOn);
-  button.textContent = isOn ? "Défi amis ON" : "Défi amis OFF";
+  button.textContent = isOn ? "Défi entre amis actif" : "Défier des amis";
   button.setAttribute("aria-pressed", isOn ? "true" : "false");
   if (!serialLabel) return;
   if (isOn && (serialCode || creatorLabel)) {
@@ -2108,7 +2091,7 @@ async function loadFriendChallengeLeaderboard() {
   }
   if (!currentUser || !currentUser.token) {
     renderFriendChallengeMiniBoard({
-      infoMessage: "Connectez-vous puis terminez au moins une partie pour voir le mini leaderboard.",
+      infoMessage: "Connecte-toi puis termine au moins une partie pour voir le mini leaderboard.",
     });
     return;
   }
@@ -2130,7 +2113,7 @@ async function loadFriendChallengeLeaderboard() {
       }
       if (response.status === 401) {
         renderFriendChallengeMiniBoard({
-          infoMessage: "Connectez-vous pour afficher le mini leaderboard du défi.",
+          infoMessage: "Connecte-toi pour afficher le mini leaderboard du défi.",
         });
         return;
       }
@@ -2242,11 +2225,11 @@ async function fetchAndActivateFriendChallengeByCode(code, { showSuccessMessage 
 
 async function createFriendChallengeFromCurrentSettings() {
   if (isSessionRunning) {
-    showMessage("Arrêtez la session en cours avant de créer un défi amis.", "warning");
+    showMessage("Arrête la session en cours avant de créer un défi amis.", "warning");
     return null;
   }
   if (!currentUser || !currentUser.token) {
-    showMessage("Connectez-vous pour créer un défi amis.", "warning");
+    showMessage("Connecte-toi pour créer un défi amis.", "warning");
     return null;
   }
 
@@ -2262,7 +2245,7 @@ async function createFriendChallengeFromCurrentSettings() {
   }
   const arrondissementName = zoneMode === "arrondissement" ? getSelectedArrondissement() : null;
   if (zoneMode === "arrondissement" && !arrondissementName) {
-    showMessage("Choisissez un arrondissement avant de créer un défi amis.", "warning");
+    showMessage("Choisis un arrondissement avant de créer un défi amis.", "warning");
     return null;
   }
 
@@ -2296,7 +2279,7 @@ async function handleFriendChallengeToggleClick() {
   const toggle = document.getElementById("friends-challenge-toggle");
   if (!toggle) return;
   if (isSessionRunning) {
-    showMessage("Arrêtez la session avant de modifier le mode Défi amis.", "warning");
+    showMessage("Arrête la session avant de modifier le mode Défi amis.", "warning");
     return;
   }
   if (activeFriendChallenge) {
@@ -3283,7 +3266,8 @@ function initUI() {
             updateGameModeControls(),
             (v.scrollTop = 0),
             setCustomSelectOpen(v, false),
-            "lecture" === t && requestAnimationFrame(() => prepareAndStartNewSession()));
+            window.dispatchEvent(new Event("camino:configuration")),
+            updateStartStopButton());
         });
       })),
     i &&
@@ -3309,6 +3293,7 @@ function initUI() {
         setCustomSelectOpen(l, false));
     }),
     (currentUser = loadCurrentUserFromStorage()),
+    migrateDailyStorage(currentUser?.id),
     updateUserUI(),
     initLectureStreetSearch());
   const S = document.getElementById("sound-toggle"),
@@ -3479,18 +3464,7 @@ function initUI() {
       (updateTargetPanelTitle(),
         updateModeDifficultyPill(),
         updateScoreMetricUI(),
-        streetsLayer &&
-        streetLayersById.size &&
-        streetLayersById.forEach((e) => {
-          const t = getBaseStreetStyle(e),
-            r = t.weight > 0;
-          if (IS_TOUCH_DEVICE && r && !e.touchBuffer) {
-            addTouchBufferForLayer(e);
-          }
-          (e.setStyle({ color: t.color, weight: t.weight }),
-            (e.options.interactive = r),
-            e.touchBuffer && (e.touchBuffer.options.interactive = r && !!e.touchBuffer));
-        }),
+        (isSessionRunning || isLectureMode) && refreshConfiguredStreetStyles(),
         "arrondissement" === e
           ? ((r.style.display = "block"),
             loadArrondissements(),
@@ -3527,18 +3501,7 @@ function initUI() {
       ("arrondissement" === getZoneMode() && a.value
         ? highlightArrondissement(a.value)
         : clearArrondissementOverlay(),
-        streetsLayer &&
-        streetLayersById.size &&
-        streetLayersById.forEach((e) => {
-          const t = getBaseStreetStyle(e),
-            r = t.weight > 0;
-          if (IS_TOUCH_DEVICE && r && !e.touchBuffer) {
-            addTouchBufferForLayer(e);
-          }
-          (e.setStyle({ color: t.color, weight: t.weight }),
-            (e.options.interactive = r),
-            e.touchBuffer && (e.touchBuffer.options.interactive = r && !!e.touchBuffer));
-        }),
+        (isSessionRunning || isLectureMode) && refreshConfiguredStreetStyles(),
         refreshLectureTooltipsIfNeeded(),
         isLectureMode &&
         refreshLectureStreetSearchForCurrentMode({ preserveQuery: !0 }));
@@ -3587,7 +3550,7 @@ function initUI() {
             E("Connexion réussie !", "success"));
         } catch (e) {
           (console.error("Erreur login :", e),
-            E("Le serveur met trop de temps à répondre. Réessayez dans un instant.", "error"));
+            E("Le serveur met trop de temps à répondre. Réessaie dans un instant.", "error"));
         } finally {
           o.disabled = false;
         }
@@ -3662,18 +3625,18 @@ function initUI() {
     updateLayoutSessionState(),
     updateGameModeControls(),
     ensureLectureBackButton(),
-    "lecture" === getGameMode()
-      ? startNewSession()
-      : showMessage(
-        'Cliquez sur "Commencer la session" une fois que la carte est chargée.',
+    showMessage(
+        'Choisis tes lieux, puis joue.',
         "info",
       ));
   const I = document.getElementById("summary");
   (I && ((I.classList.add("hidden"), (I.innerHTML = ""))), clearSessionShareSlot());
 }
 
+
 async function prepareAndStartNewSession() {
-  if (sessionLaunchPending || isSessionRunning) return;
+  if (sessionLaunchPending || isSessionRunning || approvedRestoring) return;
+  if (readApprovedSession()) return restoreApprovedSession();
   const zoneMode = getZoneMode();
   const gameMode = getGameMode();
   sessionLaunchPending = true;
@@ -3701,7 +3664,9 @@ async function prepareAndStartNewSession() {
     sessionLaunchPending = false;
     startNewSession({ skipMonumentsRefresh: true, preparedSession: prepared });
   } catch (error) {
-    showMessage(error.message || "Impossible de préparer la session. Réessayez.", "error");
+    const detail = error.message || "Impossible de préparer la session.";
+    window.dispatchEvent(new CustomEvent("camino:launch-error", {detail}));
+    showMessage(detail, "error");
   } finally {
     sessionLaunchPending = false;
     updateStartStopButton();
@@ -3729,8 +3694,16 @@ async function initializeApplication() {
     initDailyReminderControls(),
     startTimersLoop(),
     document.body.classList.add("app-ready"));
+  window.dispatchEvent(new Event("camino:ready"));
+  updateStartStopButton();
 
   if (mapRuntimeReady) {
+    const resumeUrl = new URL(location.href);
+    if (resumeUrl.searchParams.get("resume") === "1" && resumeUrl.searchParams.get("view") === "camino") {
+      resumeUrl.searchParams.delete("resume");
+      history.replaceState(null, "", resumeUrl);
+      if (readApprovedSession()) await restoreApprovedSession();
+    }
     scheduleAfterStartup(() => {
       loadStreetInfos();
       initFriendChallengeModeFromUrl();
@@ -3977,7 +3950,7 @@ function loadStreets({ force = false } = {}) {
 
       if (window.innerWidth > 900) {
         showMessage(
-          'Carte chargée. Choisissez la zone, le type de partie, puis cliquez sur "Commencer la session".',
+          'Carte chargée. Choisis les lieux et le mode dans Modifier, puis clique sur "Jouer".',
           "info",
         );
       }
@@ -4109,8 +4082,8 @@ function setLectureTooltipsEnabled(e) {
   });
 }
 function refreshLectureTooltipsIfNeeded() {
-  ("lecture" !== getGameMode() && !0 !== isLectureMode) ||
-    setLectureTooltipsEnabled(!0);
+  // The saved free-play selection can still be "lecture" during a Daily.
+  if (isLectureMode) setLectureTooltipsEnabled(true);
 }
 function loadArrondissements() {
   if (arrondissementsLoadingPromise) {
@@ -4248,8 +4221,11 @@ function exitLectureModeToMenu() {
 function startNewSession(options = {}) {
   null !== sessionEndFeedbackTimeoutId && clearTimeout(sessionEndFeedbackTimeoutId);
   sessionEndFeedbackTimeoutId = null;
+  refreshConfiguredStreetStyles();
+  localStorage.setItem("camino_last_activity","Partie libre");
+  document.body.classList.remove("approved-home-resume");
   void loadCelebrationRuntime();
-  document.body.classList.remove("session-ended");
+  document.body.classList.remove("session-ended","approved-edit-completed");
   clearDailyTransientUiState();
   const e = document.getElementById("arrondissement-select"),
     a = document.getElementById("street-info");
@@ -4585,12 +4561,12 @@ async function verifiedRequest(path, body) {
   const token=currentUser?.token;
   for(let attempt=0;attempt<4;attempt++) {
     try {
-      const response = await fetch(API_URL + path, {method:'POST',headers:{'Content-Type':'application/json',Authorization:`Bearer ${token}`},body:JSON.stringify(body)});
+      const response = await fetch(API_URL + path, {signal:AbortSignal.timeout(20000),method:'POST',headers:{'Content-Type':'application/json',Authorization:`Bearer ${token}`},body:JSON.stringify(body)});
       const result = await response.json();
       if (!response.ok) throw Object.assign(new Error(result.error || 'Enregistrement impossible'),{status:response.status});
       return result;
     } catch(error) {
-      if(attempt===3 || (error.status && error.status<500))throw error;
+      if(path==='/api/game-sessions' || attempt===3 || (error.status && error.status<500))throw error;
       await new Promise(resolve=>setTimeout(resolve,500*(attempt+1)));
     }
   }
@@ -4614,10 +4590,13 @@ async function prepareVerifiedSession() {
 }
 
 function recordSessionAnswer(summary,answerName='') {
+  localStorage.setItem("camino_help_direct","1");document.getElementById("approved-gesture-help")?.remove();
   summaryData.push(summary);
   if(verifiedSession?.id) {
     const id=verifiedSession.id, index=verifiedAnswerIndex++,requestId=crypto.randomUUID();
-    sessionSync=sessionSync.then(()=>verifiedRequest(`/api/game-sessions/${id}/answers`,{index,requestId,answerName}));
+    approvedAnswerQueue.push({sessionId:id,index,requestId,answerName});
+    queueMicrotask(saveApprovedSession);
+    sessionSync=flushApprovedAnswers();
     sessionSync.catch(()=>showMessage('Connexion interrompue : résultat en attente de confirmation.', 'warning'));
   }
 }
@@ -4737,7 +4716,7 @@ function updateStartStopButton() {
     }
   }
   if (e)
-    return "lecture" === getGameMode()
+    return "lecture" === getGameMode() && isLectureMode
       ? ((e.style.display = "none"), void (t && (t.style.display = "none")))
       : isDailyMode
         ? ((e.style.display = ""),
@@ -4759,16 +4738,29 @@ function updateStartStopButton() {
             e.classList.remove("btn-secondary"),
             e.classList.add("btn-stop"),
             t && (t.style.display = "block"))
-          : ((e.textContent = "Commencer la session"),
+          : ((e.textContent = readApprovedSession() ? "Reprendre la partie" : "Jouer"),
             e.classList.remove("btn-stop"),
             e.classList.remove("btn-secondary"),
             e.classList.add("btn-primary"),
             t && (t.style.display = "none"))));
 }
 function stopSessionManually() {
-  (isSessionRunning || isDailyMode) &&
-    (("function" == typeof handleDailyStop && handleDailyStop()) ||
-      endSession());
+  if (!isSessionRunning && !isDailyMode) return;
+  if (
+    isDailyMode &&
+    !window._dailyGameOver &&
+    !window.confirm("Quitter le Daily en cours ? Tes essais restent enregistrés pour aujourd’hui.")
+  ) {
+    return;
+  }
+  if (
+    isSessionRunning &&
+    !isDailyMode &&
+    !window.confirm("Arrêter la session en cours ? Son résultat ne sera pas enregistré.")
+  ) {
+    return;
+  }
+  ("function" == typeof handleDailyStop && handleDailyStop()) || endSession();
 }
 function togglePause() {
   if (isSessionRunning && verifiedSession?.id) {
@@ -4814,7 +4806,9 @@ function updatePauseButton() {
 function updateLayoutSessionState() {
   const e = document.body;
   if (!e) return;
-  const t = isSessionRunning || isLectureMode || (isDailyMode && !!window._dailyGameOver);
+  const active = document.documentElement.dataset.mobileView === (isDailyMode ? "daily" : "camino");
+  e.classList.toggle("approved-daily-finished", Boolean(active && isDailyMode && window._dailyGameOver));
+  const t = active && (isSessionRunning || isLectureMode || (isDailyMode && !!window._dailyGameOver));
   if (
     (t
       ? e.classList.add("session-running")
@@ -4835,8 +4829,7 @@ function updateLayoutSessionState() {
   }
   const r = document.getElementById("lecture-back-btn");
   if (r) {
-    const e = window.innerWidth <= 900;
-    isLectureMode && e
+    isLectureMode
       ? ((r.style.display = "block"),
         r.__didAutoFocus ||
         ((r.__didAutoFocus = !0),
@@ -4849,6 +4842,7 @@ function updateLayoutSessionState() {
           }, 200)))
       : ((r.style.display = "none"), (r.__didAutoFocus = !1));
   }
+  if (!isSessionRunning || isDailyMode || isLectureMode) window.CaminoResultUI?.renderFreeStatus(false);
   updateDailyResultPanel();
 }
 const DAILY_GUESS_SYNC_RETRY_DELAYS_MS = [1000, 3000, 10000];
@@ -4920,6 +4914,7 @@ function submitDailyGuessToServer(payload, retryIndex = 0) {
     });
 }
 
+function dailySelection(feature,layer,event){let button=document.getElementById("approved-daily-confirm");if(!button){button=document.createElement("button");button.id="approved-daily-confirm";button.className="btn-primary approved-confirm";button.type="button";document.getElementById("daily-guesses-history").after(button);}button.hidden=false;button.textContent="Valider ce lieu";button.onclick=()=>handleStreetClick(feature,layer,event);}
 function handleStreetClick(e, t, r) {
   const a = getZoneMode();
   if (isPointZone(a) || "arrondissements-ville" === a) return;
@@ -4952,13 +4947,19 @@ function handleStreetClick(e, t, r) {
     if (window._dailyGuessInFlight) return;
     const pendingGuessName = normalizeName(e.properties.name);
     if (!pendingGuessName) return;
+    if (dailyGuessHistory.some(guess => normalizeName(guess.streetName) === pendingGuessName)) {
+      showMessage("Cette rue a déjà été essayée.", "warning");
+      return;
+    }
     if (dailyPendingGuessName !== pendingGuessName) {
+      dailySelection(e,t,r);localStorage.setItem("camino_help_confirm","1");document.getElementById("approved-gesture-help")?.remove();
       lockDailyPendingGuess(e.properties.name);
       showDailyStreetMidpointMarker(e, t);
       triggerHaptic('click');
-      showMessage(`Cliquez à nouveau sur « ${e.properties.name} » pour valider.`, "warning");
+      showMessage("Lieu sélectionné. Valide quand tu es prêt.", "info");
       return;
     }
+    document.getElementById("approved-daily-confirm").hidden=true;
     clearDailyPendingGuess();
     window._dailyGuessInFlight = !0;
     const n =
@@ -5682,6 +5683,7 @@ function lockDailyLastGuessHighlight(e, t = UI_THEME.timerWarn) {
   );
 }
 function focusStreetByName(e) {
+  if(!isSessionRunning)openApprovedMapReview();
   const t = highlightStreetByName(e, UI_THEME.mapStreetHover);
   if (!t || 0 === t.length) return null;
   let r = null;
@@ -5697,7 +5699,13 @@ function focusStreetByName(e) {
     map.fitBounds(r, { padding: [40, 40], animate: !0, duration: 1.5 }));
   return t[0] || null;
 }
+function focusBusLineByName(name) {
+  if(!isSessionRunning)openApprovedMapReview();
+  const layers = highlightBusLineByName(name, UI_THEME.mapStreetHover);
+  return layers[0] || null;
+}
 function focusArrondissementByName(e) {
+  if(!isSessionRunning)openApprovedMapReview();
   const t = findArrondissementLayersByName(e);
   if (!t || 0 === t.length) return null;
   let r = null;
@@ -5714,6 +5722,8 @@ function focusArrondissementByName(e) {
   return t[0] || null;
 }
 function endSession() {
+  if (readApprovedSession()?.activeSessionId === activeSessionId)
+    localStorage.removeItem(APPROVED_SESSION_KEY);
   null !== sessionEndFeedbackTimeoutId && clearTimeout(sessionEndFeedbackTimeoutId);
   sessionEndFeedbackTimeoutId = null;
   document.body.classList.add("session-ended");
@@ -5778,6 +5788,7 @@ function endSession() {
           }));
       }, 250);
   }
+  const previousShareSlot=document.getElementById("session-share-slot");if(previousShareSlot&&d.contains(previousShareSlot))d.before(previousShareSlot);
   d.innerHTML = "";
   const c = document.createElement("div");
   c.className = "summary-global";
@@ -5814,7 +5825,7 @@ function endSession() {
         ? `<p>${foundItemsLabel} : <strong>${Math.round(uScore)} / ${poolSize || 0}</strong></p>`
         : `<p>${foundItemsLabel} : <strong>${Math.round(uScore)}</strong> en 60 s</p>`;
   ((h.className = "summary-stats"),
-    (h.innerHTML = `<p>Temps total : <strong>${t.toFixed(1)} s</strong></p>\n     <p>Temps moyen par item : <strong>${i.toFixed(1)} s</strong></p>\n     <p>Score : <strong>${s} %</strong> (${n} bonnes réponses / ${a})</p>\n     ${yScoreLine}`),
+    (h.innerHTML = `<div class="approved-primary-result">${yScoreLine}</div><p>Temps total : <strong>${t.toFixed(1)} s</strong></p>\n     <p>Temps moyen par item : <strong>${i.toFixed(1)} s</strong></p>\n     <p>Score : <strong>${s} %</strong> (${n} bonnes réponses / ${a})</p>`),
     c.appendChild(h));
   const shareHost =
     window.location &&
@@ -5840,12 +5851,12 @@ function endSession() {
     host: shareHost,
   });
   d.appendChild(c);
-  const y = document.createElement("div");
+  const y = document.createElement("details");
   y.className = "summary-detail";
-  const v = document.createElement("div");
+  const v = document.createElement("summary");
   v.className = "summary-detail-header";
   const f = document.createElement("h3");
-  ((f.textContent = "Détail par item (cliquable pour zoomer)"),
+  ((f.textContent = "Revoir les lieux de cette partie"),
     v.appendChild(f));
   const b = document.createElement("div");
   b.className = "summary-filters";
@@ -5863,8 +5874,8 @@ function endSession() {
       e.value === S && t.classList.add("is-active"),
       b.appendChild(t));
   }),
-    v.appendChild(b),
-    y.appendChild(v));
+    y.appendChild(v),
+    y.appendChild(b));
   const sessionSharePanel = document.createElement("div");
   sessionSharePanel.className = "session-share";
   const sessionShareButtons = document.createElement("div");
@@ -5872,33 +5883,33 @@ function endSession() {
   const copyShareBtn = document.createElement("button");
   ((copyShareBtn.type = "button"),
     (copyShareBtn.className = "btn-secondary daily-share-btn"),
-    (copyShareBtn.textContent = "📋 Copier le partage"),
+    (copyShareBtn.innerHTML = window.CaminoResultUI?.copyIcon || "Copier le texte"),
     copyShareBtn.addEventListener("click", async () => {
       (copyShareBtn.disabled = !0);
-      const e = await copySessionShareText(sessionShareText);
-      ((copyShareBtn.disabled = !1),
-        showMessage(e ? "Résultat copié !" : "Impossible de copier le résultat.", e ? "success" : "error"));
+      const e = await copyTextToClipboard(sessionShareText);
+      copyShareBtn.disabled = false;
+      if(e){sessionShareHint.textContent='';const original=copyShareBtn.innerHTML;copyShareBtn.textContent='Copié';setTimeout(()=>{if(copyShareBtn.isConnected)copyShareBtn.innerHTML=original;},1800);}
+      else sessionShareHint.textContent='Impossible de copier le résultat. Réessaie.';
     }));
   const nativeShareBtn = document.createElement("button");
   ((nativeShareBtn.type = "button"),
     (nativeShareBtn.className = "btn-primary daily-share-btn"),
-    (nativeShareBtn.textContent = "📤 Partager"));
-  if (navigator.share)
-    nativeShareBtn.addEventListener("click", async () => {
+    (nativeShareBtn.innerHTML = window.CaminoResultUI?.imageIcon || "Partager l’image"));
+  nativeShareBtn.addEventListener("click", async () => {
       (nativeShareBtn.disabled = !0);
-      const e = await shareSessionShareText(sessionShareText);
+      const e = await shareSessionImage(sessionShareText);
       ((nativeShareBtn.disabled = !1),
         !0 === e
           ? showMessage("Partage envoyé !", "success")
           : !1 === e && showMessage("Impossible de partager ce résultat.", "error"));
     });
-  else nativeShareBtn.style.display = "none";
+
   (sessionShareButtons.appendChild(copyShareBtn),
     sessionShareButtons.appendChild(nativeShareBtn),
     sessionSharePanel.appendChild(sessionShareButtons));
   const sessionShareHint = document.createElement("p");
   ((sessionShareHint.className = "daily-share-hint session-share-hint"),
-    (sessionShareHint.textContent = "Résumé en grille emoji (format type Wordle)."),
+    (sessionShareHint.textContent = ""),
     sessionSharePanel.appendChild(sessionShareHint));
   const sessionShareSlot = document.getElementById("session-share-slot");
   sessionShareSlot &&
@@ -5959,6 +5970,7 @@ function endSession() {
     M(S),
     d.classList.remove("hidden"),
     showMessage("Session terminée.", "info"));
+  decorateApprovedFreeResult(d);
   const T = document.getElementById("target-street");
   (T && ((T.textContent = "—"), requestAnimationFrame(fitTargetStreetText)),
     refreshLectureStreetSearchForCurrentMode());
@@ -6000,6 +6012,7 @@ function updateScoreUI() {
           : "score-pill score-pill--neutral"));
 }
 function updateTimeUI(e, t, r) {
+  window.CaminoResultUI?.renderFreeStatus(isSessionRunning && !isDailyMode && !isLectureMode, getGameMode(), errorsCount, MAX_ERRORS_MARATHON, r);
   const a = document.getElementById("total-time"),
     n = document.getElementById("street-time");
   (a &&
@@ -6057,7 +6070,20 @@ function renderUserSticker() {
   renderUserStickerRuntime(currentUser);
 }
 
+let dailyOwner;
+let dailyKeys = dailyStorageKeys();
 function updateUserUI() {
+  if (dailyOwner !== currentUser?.id) {
+    dailyOwner = currentUser?.id;
+    dailyKeys = dailyStorageKeys(dailyOwner);
+    dailyGuessHistory = [];
+    dailyTargetData = null;
+    dailyTargetGeoJson = null;
+    if (isDailyMode) endDailySession();
+    updateDailyResultPanel();
+  }
+  window.dispatchEvent(new Event("camino:auth-change"));
+
   updateUserUIRuntime({
     currentUser,
     renderUserSticker,
@@ -6115,6 +6141,7 @@ function updateUserUI() {
         "Escape" === e.key && a();
       }));
   })());
+window.addEventListener("camino:profile-open", () => loadProfile());
 function loadProfile() {
   loadProfileRuntime({
     currentUser,
@@ -6135,7 +6162,7 @@ function loadProfile() {
       currentUser = null;
       clearCurrentUserFromStorage();
       updateUserUI();
-      showMessage("Session expirée, reconnectez-vous.", "warning");
+      showMessage("Session expirée, reconnecte-toi.", "warning");
     },
   });
 }
@@ -6175,13 +6202,10 @@ function sendScoreToServer(e) {
     if(!node){node=document.createElement('p');node.className='summary-save-status';node.setAttribute('role','status');summary.appendChild(node);}
     node.textContent=message;
   };
-  sessionSync.then(() => sendScoreToServerRuntime({
-    isDailyMode,
-    currentUser,
-    apiUrl: API_URL,
-    payload: e,
-    loadAllLeaderboards,
-  })).then(result=>{if(result?.success)status(`Classement : ${result.result.score} points enregistrés.`);}).catch(error=>{status(`Classement : ${error.message}`);showMessage(error.message,"error");});
+  const key='camino_pending_scores_'+approvedOwner();
+  const pending=JSON.parse(localStorage.getItem(key)||'[]');if(!pending.some(item=>item.payload.sessionId===e.sessionId))pending.push({payload:e,answers:approvedAnswerQueue.filter(a=>a.sessionId===e.sessionId)});localStorage.setItem(key,JSON.stringify(pending));
+  status('Enregistrement du résultat…');
+  flushApprovedScores().then(result=>{const rejected=result?.rejected.find(item=>item.payload.sessionId===e.sessionId);status(rejected?'Résultat non enregistré : '+rejected.error+'.':'Résultat enregistré.');}).catch(()=>status('Résultat en attente de connexion…'));
 }
 
 function sendFriendChallengeScoreToServer(e) {
@@ -6218,7 +6242,7 @@ function sendFriendChallengeScoreToServer(e) {
       .then(({ ok, status, payload }) => {
         if (!ok) {
           if (status === 401) {
-            showMessage("Connectez-vous pour enregistrer votre score sur ce défi.", "warning");
+            showMessage("Connecte-toi pour enregistrer ton score sur ce défi.", "warning");
           } else {
             console.warn("Friend challenge score rejected:", payload);
           }
@@ -6241,6 +6265,7 @@ async function handleDailyModeClick() {
   if (activeFriendChallenge) {
     return;
   }
+  const player = currentUser;
   let stage = "carte";
   dailyLaunchPending = true;
   syncDailyModeButtonLoadingState();
@@ -6269,7 +6294,7 @@ async function handleDailyModeClick() {
       stage = "réponse";
       const payload = await e.json();
       stage = "ouverture";
-      startDailySession(payload);
+      if (currentUser === player) startDailySession(payload);
     } catch (e) {
       console.error("Daily launch failed", stage, e);
     } finally {
@@ -6355,6 +6380,8 @@ async function refreshDailyStreakDisplay() {
   }
 }
 function startDailySession(e) {
+  localStorage.setItem("camino_last_activity","Daily");
+  document.body.classList.remove("approved-home-resume");
   void loadCelebrationRuntime();
   document.body.classList.remove("session-ended", "daily-game-over");
   removeDailyStreetMidpointMarker();
@@ -6386,6 +6413,8 @@ function startDailySession(e) {
   if (r && Array.isArray(e.guesses) && e.guesses.length > dailyGuessHistory.length) {
     dailyGuessHistory = e.guesses.map((guess, index) => ({ ...guess, streetName: `Essai ${index + 1}`, direction: "" }));
   }
+  const winningIndex = dailyGuessHistory.findIndex(guess => normalizeName(guess.streetName) === normalizeName(e.streetName));
+  if (winningIndex >= 0) dailyGuessHistory = dailyGuessHistory.slice(0, winningIndex + 1);
   const serverAttempts = Number(t.attempts_count) || 0;
   if (!r && dailyGuessHistory.length > serverAttempts) {
     const unsynced = dailyGuessHistory.slice(serverAttempts);
@@ -6448,7 +6477,7 @@ function startDailySession(e) {
             "error",
           ))
       : (renderDailyGuessHistory(),
-        showMessage(`Trouvez : ${dailyDisplayStreetName} (${o} essais restants)`, "info")),
+        showMessage(`Trouve : ${dailyDisplayStreetName} (${o} essais restants)`, "info")),
     updateDailyUI());
 }
 function endDailySession() {
@@ -6473,8 +6502,8 @@ function renderDailyGuessHistory(e) {
   renderDailyGuessHistoryRuntime({
     dailyGuessHistory,
     finalStatus: e,
-    onReviewGuess: guess => reviewMapFeatures(map, L, allStreetFeatures.filter(feature =>
-      normalizeName(feature.properties?.name) === normalizeName(guess.streetName))),
+    onReviewGuess: guess => {if(window._dailyGameOver)openApprovedMapReview();reviewMapFeatures(map, L, allStreetFeatures.filter(feature =>
+      normalizeName(feature.properties?.name) === normalizeName(guess.streetName)));},
     dailyTargetData,
     onLayoutShift: requestMapInvalidateSize,
     normalizeArrondissementKey,
@@ -6507,22 +6536,14 @@ function clearDailyTransientUiState() {
   });
 }
 function restoreDailyMetaFromStorage(e) {
-  const t = restoreDailyMetaFromStorageRuntime(e, dailyTargetData, getDailyMetaStorageKey);
-  if (!t) return !1;
-  return ((dailyTargetData = t), !0);
+  const t = restoreDailyMetaFromStorageRuntime(e, dailyTargetData, dailyKeys.getDailyMetaStorageKey);
+  if (t) dailyTargetData = t;
+  return t;
 }
-async function ensureDailyShareContext(e, t) {
-  Array.isArray(t) &&
-    t.length > 0 &&
-    (dailyGuessHistory = t.slice(0, 7).map((e) => ({ ...e })));
-  if (
-    dailyTargetData &&
-    dailyTargetData.streetName &&
-    (!e || !dailyTargetData.date || dailyTargetData.date === e)
-  )
-    return !0;
-  if (restoreDailyMetaFromStorage(e)) return !0;
-  if (!(currentUser && currentUser.token)) return !1;
+async function ensureDailyShareContext(date) {
+  if (dailyTargetData?.streetName && dailyTargetData.date === date) return true;
+  const player = currentUser;
+  if (!player?.token) return false;
   try {
     const t = await fetchWithStartupRetry(
       API_URL + "/api/daily",
@@ -6531,8 +6552,7 @@ async function ensureDailyShareContext(e, t) {
     );
     if (!t.ok) return !1;
     const r = await t.json();
-    if (!r || !r.streetName) return !1;
-    if (e && r.date && r.date !== e) return !1;
+    if (player !== currentUser || !r?.streetName || r.date !== date) return false;
     return (
       (dailyTargetData = { ...(dailyTargetData || {}), ...r }),
       saveDailyMetaToStorage(),
@@ -6549,11 +6569,12 @@ function updateDailyResultPanel() {
     dailyGuessHistory,
     dailyTargetData,
     isDailyGameOver: !!window._dailyGameOver,
+    normalizeName,
     setDailyGuessHistory: (e) => {
       dailyGuessHistory = e;
     },
     getTodayDailyStorageDate,
-    getDailyGuessesStorageKey,
+    ...dailyKeys,
     restoreDailyMetaFromStorage,
     ensureDailyShareContext,
     handleDailyShareText,
@@ -6563,7 +6584,7 @@ function updateDailyResultPanel() {
 }
 
 function handleDailyShareText(e) {
-  handleDailyShareTextRuntime({
+  return handleDailyShareTextRuntime({
     result: e,
     dailyTargetData,
     dailyGuessHistory,
@@ -6586,18 +6607,17 @@ function saveDailyGuessesToStorage() {
   saveDailyGuessesToStorageRuntime({
     dailyTargetData,
     dailyGuessHistory,
-    getDailyGuessesStorageKey,
-    getDailyMetaStorageKey,
+    ...dailyKeys,
   });
 }
 function saveDailyMetaToStorage() {
-  saveDailyMetaToStorageRuntime(dailyTargetData, getDailyMetaStorageKey);
+  saveDailyMetaToStorageRuntime(dailyTargetData, dailyKeys.getDailyMetaStorageKey);
 }
 function restoreDailyGuessesFromStorage(e) {
-  dailyGuessHistory = restoreDailyGuessesFromStorageRuntime(e, getDailyGuessesStorageKey);
+  dailyGuessHistory = restoreDailyGuessesFromStorageRuntime(e, dailyKeys.getDailyGuessesStorageKey);
 }
 function cleanOldDailyGuessStorage(e) {
-  cleanOldDailyGuessStorageRuntime(e, { getDailyGuessesStorageKey, getDailyMetaStorageKey });
+  cleanOldDailyGuessStorageRuntime(e, dailyKeys);
 }
 function highlightDailyTarget(e, t) {
   dailyHighlightLayer = highlightDailyTargetRuntime({
@@ -6679,3 +6699,78 @@ function fitTargetStreetText() {
       });
     }
   }));
+
+const APPROVED_SESSION_KEY='camino_confirmed_session_v1';
+let approvedAnswerQueue=[],approvedFlushing=null,approvedRestoring=false;
+function approvedOwner(){return loadCurrentUserFromStorage()?.username||'guest';}
+function readApprovedSession(){try{const value=JSON.parse(localStorage.getItem(APPROVED_SESSION_KEY)||'null');return value&&value.owner===approvedOwner()&&Date.now()-value.savedAt<86400000?value:null;}catch{return null;}}
+function saveApprovedSession(){
+ if(approvedRestoring||isDailyMode||!isSessionRunning||verifiedSession?.pending)return;
+ try{const epoch=t=>t==null?null:performance.timeOrigin+t;
+ const snapshot={owner:approvedOwner(),savedAt:Date.now(),zone:getZoneMode(),mode:getGameMode(),arrondissement:getSelectedArrondissement(),sessionStreets,currentIndex,sessionArrondissements,currentArrondissementIndex,sessionMonuments,currentMonumentIndex,sessionBusLines,currentBusLineIndex,isMonumentsMode,activeSessionId,sessionStartTime:epoch(sessionStartTime),streetStartTime:epoch(streetStartTime),isPaused,pauseStartTime:epoch(pauseStartTime),remainingChronoMs,isChronoMode,chronoEndTime:epoch(chronoEndTime),correctCount,totalAnswered,summaryData,weightedScore,errorsCount,verifiedSession,verifiedAnswerIndex,answerQueue:approvedAnswerQueue,challenge:activeFriendChallenge,mapView:map?{center:map.getCenter(),zoom:map.getZoom()}:null};
+ localStorage.setItem(APPROVED_SESSION_KEY,JSON.stringify(snapshot));}catch(error){console.warn('Sauvegarde locale de partie indisponible',error.name);}
+}
+async function flushApprovedAnswers(){
+ if(approvedFlushing)return approvedFlushing;
+ approvedFlushing=(async()=>{while(approvedAnswerQueue.length){const answer=approvedAnswerQueue[0];await verifiedRequest(`/api/game-sessions/${answer.sessionId}/answers`,{index:answer.index,requestId:answer.requestId,answerName:answer.answerName});approvedAnswerQueue=approvedAnswerQueue.filter(item=>item.requestId!==answer.requestId);saveApprovedSession();}})();
+ try{return await approvedFlushing;}finally{approvedFlushing=null;}
+}
+async function restoreApprovedSession(){
+ if (approvedRestoring) return;
+ const snapshot=readApprovedSession(),view=document.documentElement.dataset.mobileView;if(!snapshot||!['camino'].includes(view)||isSessionRunning)return;
+ approvedRestoring=true;
+ try{
+  document.body.classList.remove("approved-home-resume");
+  setZoneModeSelection(snapshot.zone);setGameModeSelection(snapshot.mode);
+  if(isPointZone(snapshot.zone))await loadMonuments();else if(snapshot.zone==='arrondissements-ville')await loadArrondissements();else if(snapshot.zone==='lignes-transports-idf')await loadBusLines();else await loadStreets();
+  if(snapshot.arrondissement)setArrondissementSelectionByName(snapshot.arrondissement);
+  sessionStreets=snapshot.sessionStreets;currentIndex=snapshot.currentIndex;sessionArrondissements=snapshot.sessionArrondissements;currentArrondissementIndex=snapshot.currentArrondissementIndex;sessionMonuments=snapshot.sessionMonuments;currentMonumentIndex=snapshot.currentMonumentIndex;sessionBusLines=snapshot.sessionBusLines;currentBusLineIndex=snapshot.currentBusLineIndex;isMonumentsMode=snapshot.isMonumentsMode;
+  const relative=t=>t==null?null:t-performance.timeOrigin;
+  activeSessionId=snapshot.activeSessionId;sessionStartTime=relative(snapshot.sessionStartTime);streetStartTime=relative(snapshot.streetStartTime);isPaused=snapshot.isPaused;pauseStartTime=relative(snapshot.pauseStartTime);remainingChronoMs=snapshot.remainingChronoMs;isChronoMode=snapshot.isChronoMode;chronoEndTime=relative(snapshot.chronoEndTime);correctCount=snapshot.correctCount;totalAnswered=snapshot.totalAnswered;summaryData=snapshot.summaryData;weightedScore=snapshot.weightedScore;errorsCount=snapshot.errorsCount;verifiedSession=snapshot.verifiedSession;verifiedAnswerIndex=snapshot.verifiedAnswerIndex;approvedAnswerQueue=snapshot.answerQueue||[];activeFriendChallenge=snapshot.challenge;
+  refreshConfiguredStreetStyles();isSessionRunning=true;sessionSync=flushApprovedAnswers();sessionSync.catch(()=>{});setNewTarget();streetStartTime=relative(snapshot.streetStartTime);updateScoreUI();updateWeightedScoreUI();updateSessionProgressBar();updateStartStopButton();updateLayoutSessionState();
+  if(snapshot.mapView)map?.setView(snapshot.mapView.center,snapshot.mapView.zoom);
+  showMessage('Partie reprise.','info');
+ }catch(error){showMessage('La reprise attend le chargement des lieux. Réessaie sans commencer une nouvelle partie.','warning');console.error(error);}finally{approvedRestoring=false;}
+}
+window.CaminoGameBridge={
+ syncLayout:updateLayoutSessionState,
+ get running(){return (isSessionRunning&&(!isDailyMode||!window._dailyGameOver))||isLectureMode||Boolean(readApprovedSession());},
+ get label(){return isDailyMode?'Daily':'Partie libre';},
+ async loadDistricts() {
+   if (!map || (!areStreetsReady && !await loadStreets()))
+     throw new Error("Les arrondissements n’ont pas pu être chargés.");
+ },
+ configure(config){if(isSessionRunning)return;if(getZoneMode()!==config.zone)setZoneModeSelection(config.zone);if(getGameMode()!==config.mode)setGameModeSelection(config.mode);if(map && config.zone==='arrondissement' && config.arrondissement&&getSelectedArrondissement()!==config.arrondissement&&!setArrondissementSelectionByName(config.arrondissement))loadStreets().then(()=>{if(!isSessionRunning&&getZoneMode()===config.zone&&getGameMode()===config.mode){populateArrondissements();setArrondissementSelectionByName(config.arrondissement);window.dispatchEvent(new Event('camino:configuration'));}});window.dispatchEvent(new Event('camino:configuration'));},
+ resume(){
+   if (!isSessionRunning && !isLectureMode && readApprovedSession()) {
+     if (!map) {
+       location.assign("/?view=camino&resume=1");
+       return;
+     }
+     document.documentElement.dataset.mobileView = "camino";
+     void restoreApprovedSession();
+     return;
+   }
+   document.body.classList.remove('approved-home-resume');document.documentElement.dataset.mobileView=isDailyMode?'daily':'camino';updateLayoutSessionState();window.dispatchEvent(new Event('resize'));requestMapInvalidateSize();}
+};
+window.addEventListener('pagehide',saveApprovedSession);
+window.addEventListener('online',()=>{if(approvedAnswerQueue.length){sessionSync=flushApprovedAnswers();sessionSync.catch(()=>{});}});
+setInterval(()=>{if(isSessionRunning&&!isDailyMode)saveApprovedSession();else if(!approvedRestoring&&document.body.classList.contains('session-ended'))localStorage.removeItem(APPROVED_SESSION_KEY);if(approvedAnswerQueue.length&&!approvedFlushing&&navigator.onLine){sessionSync=flushApprovedAnswers();sessionSync.catch(()=>{});}},1000);
+
+let approvedScoreSync;
+function flushApprovedScores(){
+ if(!window.CaminoScoreSync)return Promise.reject(Error('Synchronisation en cours de chargement'));
+ approvedScoreSync ||= window.CaminoScoreSync.createScoreSync({
+  storage:localStorage,owner:approvedOwner,authenticated:()=>Boolean(currentUser?.token),
+  answer:answer=>verifiedRequest(`/api/game-sessions/${answer.sessionId}/answers`,{index:answer.index,requestId:answer.requestId,answerName:answer.answerName}),
+  finish:payload=>sendScoreToServerRuntime({isDailyMode:false,currentUser,apiUrl:API_URL,payload,loadAllLeaderboards}),
+  onSaved:loadProfile,
+  onSettled:id=>{approvedAnswerQueue=approvedAnswerQueue.filter(answer=>answer.sessionId!==id);const snapshot=readApprovedSession();if(snapshot?.activeSessionId===id&&!isSessionRunning)localStorage.removeItem(APPROVED_SESSION_KEY);}
+ });
+ return approvedScoreSync();
+}
+window.addEventListener('online',()=>flushApprovedScores().catch(()=>{}));
+setInterval(()=>{if(navigator.onLine)flushApprovedScores().catch(()=>{});},15000);
+
+function openApprovedMapReview(){return window.CaminoResultUI?.openMapReview(map,requestMapInvalidateSize);}
+function decorateApprovedFreeResult(summary){return window.CaminoResultUI?.decorateFreeResult(summary);}

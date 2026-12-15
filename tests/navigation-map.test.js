@@ -24,7 +24,7 @@ test("every main view and the rules page display the complete three-line header"
   for (const page of [html, rules]) {
     assert.match(page, />Parici<\/a>/);
     assert.match(page, /site-header__byline">un jeu Camino<\/span>/);
-    assert.match(page, /site-header__subtitle">Connaissez-vous vraiment votre ville \?<\/p>/);
+    assert.match(page, /site-header__subtitle">Connais-tu vraiment ta ville \?<\/p>/);
   }
   assert.match(styles, /\.header-title\.site-header__title\s*\{[^}]*flex-direction:\s*column/s);
   assert.match(shellStyles, /\.site-header__title\s*\{[^}]*flex-direction:\s*column/s);

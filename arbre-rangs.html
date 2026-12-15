@@ -6,7 +6,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Progression des rangs | Parici</title>
-  <meta name="description" content="Visualisez votre progression vers chaque rang global dans Parici.">
+  <meta name="description" content="Visualise ta progression vers chaque rang global dans Parici.">
   <meta name="theme-color" content="#0c1d57">
   <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=20260703-transparent">
   <link rel="apple-touch-icon-precomposed" sizes="180x180" href="/apple-touch-icon.png?v=20260703-transparent">
@@ -577,6 +577,8 @@
 <script defer src="/src/public/js/page-gestures.js?v=20261013"></script>
   <link rel="stylesheet" href="/src/public/css/site-experience.css">
   <script type="module" src="/src/public/js/site-experience.js"></script>
+<link rel="stylesheet" href="/src/public/css/approved-ui.css">
+<script defer src="/src/public/js/approved-ui.js"></script>
 </head>
 
 <body>
@@ -947,14 +949,15 @@
         status.innerHTML = `
           Connecte-toi d'abord dans Parici pour voir ton arbre de progression.<br>
           Ensuite, reviens ici depuis ton profil.<br><br>
-          <a href="/">Aller à la page du jeu</a>`;
+          <a href="/?view=profile#profile">Aller à la connexion</a>`;
         document.getElementById("progress-root").classList.add("hidden");
       }
 
       function renderError(message) {
         const status = document.getElementById("status-box");
         status.classList.remove("hidden");
-        status.innerHTML = `Impossible de charger le profil.<br><strong>${escapeHtml(message)}</strong>`;
+        status.innerHTML = `Impossible de charger le profil.<br><strong>${escapeHtml(message)}</strong><br><button type="button" id="retry-profile">Réessayer</button>`;
+        document.getElementById("retry-profile").onclick = loadProfileAndRender;
         document.getElementById("progress-root").classList.add("hidden");
       }
 
@@ -1204,14 +1207,17 @@
           currentUser = null;
         }
 
-        if (!currentUser || !currentUser.token) {
+        const authToken = localStorage.getItem("camino_auth_token") || sessionStorage.getItem("camino_paris_session_token") || currentUser?.token || (currentUser?.authenticated ? "__cookie_session__" : "");
+        if (!authToken) {
           renderDisconnected();
           return;
         }
 
         try {
           const response = await fetch(`${API_URL}/api/profile`, {
-            headers: { Authorization: `Bearer ${currentUser.token}` },
+            headers: { Authorization: `Bearer ${authToken}` },
+            credentials: "include",
+            signal: AbortSignal.timeout(20000),
           });
 
           let payload = null;
@@ -1221,6 +1227,7 @@
             payload = null;
           }
 
+          if (response.status === 401 || response.status === 403) { renderDisconnected(); return; }
           if (!response.ok) {
             const reason = payload?.error || `HTTP ${response.status}`;
             renderError(reason);

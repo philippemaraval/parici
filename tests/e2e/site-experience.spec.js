@@ -45,7 +45,7 @@ for (const width of [320, 390, 1440]) {
       if (name === "collect") {
         await expect(page.locator("#collect-auth-gate")).toBeVisible();
         await expect(page.locator("#collect-auth-gate a")).toHaveText(
-          "Connectez-vous",
+          "Connecte-toi",
         );
         await expect(page.locator("#collect-auth-gate a")).toHaveAttribute(
           "href",
@@ -143,11 +143,13 @@ test("navigation works when optional animation chunks cannot load", async ({
   await page.route("**/assets/experience-*.js", (route) => route.abort());
   await page.goto("/");
   await page.locator(".mobile-mode-card--camino").click();
-  await expect(page.locator("#restart-btn")).toHaveText("Commencer la session");
+  await expect(page.locator("#restart-btn")).toHaveText("Jouer");
   await expect(page.locator("#restart-btn")).toBeEnabled();
-  await page.locator(".site-nav a[href='/?view=daily']").click();
+  await page.locator(".site-nav [data-approved-view=home]").click();
+  await page.locator(".mobile-mode-card--daily").click();
   await expect(page.locator(".mobile-mode-intro--daily")).toBeVisible();
-  await page.locator(".site-nav a[href='/collect.html']").click();
+  await page.locator(".site-nav [data-approved-view=home]").click();
+  await page.locator(".mobile-mode-card--collect").click();
   await expect(page.locator("#collect-auth-gate")).toBeVisible();
 });
 
@@ -168,7 +170,6 @@ test("reduced motion keeps every home link and keyboard navigation available", a
 for (const mode of ["classique", "chrono", "marathon", "lecture"]) {
   test(`Parici ${mode} still starts with its map and usable controls`, async ({
     page,
-    isMobile,
   }, info) => {
     test.setTimeout(90000);
     // The shared test server disables the map for UI-only tests. These cases
@@ -215,9 +216,12 @@ for (const mode of ["classique", "chrono", "marathon", "lecture"]) {
     );
     await page.goto("/?view=camino");
     await expect(page.locator("body")).toHaveClass(/app-ready/);
-    await page.locator("#game-mode-select-button").click();
-    await page.locator(`#game-mode-select-list [data-value="${mode}"]`).click();
-    if (mode !== "lecture") await page.locator("#restart-btn").click();
+    await page.locator(".approved-modify").click();
+    await page
+      .locator('.approved-setup-dialog [data-value="rues-celebres"]')
+      .click();
+    await page.locator(`.approved-setup-dialog [data-value="${mode}"]`).click();
+    await page.locator("#restart-btn").click();
     await expect(page.locator("#map")).toBeVisible();
     await expect(page.locator("body")).toHaveClass(/session-running/, {
       timeout: 15000,
@@ -234,19 +238,13 @@ for (const mode of ["classique", "chrono", "marathon", "lecture"]) {
       animations: "disabled",
     });
     if (mode === "lecture") {
-      if (isMobile) await page.locator("#lecture-back-btn").click();
-      else {
-        await page.locator("#game-mode-select-button").click();
-        await page
-          .locator('#game-mode-select-list [data-value="classique"]')
-          .click();
-      }
+      await page.locator("#lecture-back-btn").click();
     } else {
       page.once("dialog", (dialog) => dialog.accept());
       await page.locator("#restart-btn").click();
     }
     await expect(page.locator("body")).not.toHaveClass(/session-running/);
-    await expect(page.locator("#game-mode-select-button")).toBeVisible();
+    await expect(page.locator(".approved-modify")).toBeVisible();
     await expect(page.locator(".site-nav")).toBeVisible();
   });
 }

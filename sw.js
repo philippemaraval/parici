@@ -61,28 +61,10 @@ self.addEventListener("install", (event) => {
     (async () => {
       const cache = await caches.open(CACHE_NAME);
       await Promise.all(CORE_PRECACHE_URLS.map((url) => cacheUrlSafely(cache, url)));
-      await self.skipWaiting();
+      // Wait until existing pages close so an active game is never replaced.
     })(),
   );
 });
-
-const HAD_ACTIVE_WORKER_AT_INSTALL = Boolean(self.registration?.active);
-
-async function reloadWindowClientsAfterUpdate() {
-  if (!HAD_ACTIVE_WORKER_AT_INSTALL) {
-    return;
-  }
-  const windowClients = await self.clients.matchAll({
-    type: "window",
-    includeUncontrolled: true,
-  });
-  windowClients.forEach((client) => {
-    if (!client?.url || typeof client.navigate !== "function") {
-      return;
-    }
-    client.navigate(client.url).catch(() => undefined);
-  });
-}
 
 self.addEventListener("activate", (event) => {
   event.waitUntil(
@@ -95,8 +77,7 @@ self.addEventListener("activate", (event) => {
             .map((key) => caches.delete(key)),
         ),
       )
-      .then(() => self.clients.claim())
-      .then(() => reloadWindowClientsAfterUpdate()),
+      .then(() => self.clients.claim()),
   );
 });
 

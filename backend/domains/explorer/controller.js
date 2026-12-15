@@ -190,7 +190,7 @@ async function updateAdminRiddle(req, res) {
   if (!result.rowCount) {
     return res.status(409).json({
       error:
-        "L’énigme a changé. Votre saisie est conservée ; copiez-la avant d’actualiser.",
+        "L’énigme a changé. Ta saisie est conservée ; copie-la avant d’actualiser.",
     });
   }
   return res.json({ riddle: result.rows[0] });

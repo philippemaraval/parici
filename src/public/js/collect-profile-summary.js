@@ -8,10 +8,10 @@ export function renderCollectProfileSummary(collect, username) {
   const visibility = {public:'Collection publique',friends:'Collection réservée à vos amis',private:'Collection privée'}[collect.visibility] || 'Confidentialité à vérifier dans Collect';
   return `<section class="profile-daily-summary profile-collect-summary" aria-label="Votre collection Collect">
     <h3 class="profile-section-heading">Collect · Paris en cartes</h3>
-    <div class="profile-stats-grid">
-      <div class="profile-stat"><span class="profile-stat-value">${number('unique_cards')}</span><span class="profile-stat-label">Cartes uniques</span></div>
-      <div class="profile-stat"><span class="profile-stat-value">${number('total_copies')}</span><span class="profile-stat-label">Exemplaires</span></div>
-      <div class="profile-stat"><span class="profile-stat-value">${collect.success_rate == null ? '—' : number('success_rate')+' %'}</span><span class="profile-stat-label">Réussite Collect · ${number('attempts')} partie${number('attempts')===1?'':'s'}</span></div>
+    <div class="profile-daily-metrics">
+      <span>Cartes uniques <strong>${number('unique_cards')}</strong></span>
+      <span>Exemplaires <strong>${number('total_copies')}</strong></span>
+      <span>Réussite Collect · ${number('attempts')} partie${number('attempts')===1?'':'s'} <strong>${collect.success_rate == null ? '—' : number('success_rate')+' %'}</strong></span>
     </div>
     <p>${number('active_unique_cards')} / ${number('active_card_count')} cartes actives · ${number('progress')} %${archived ? ` · ${archived} carte${archived>1?'s':''} archivée${archived>1?'s':''} conservée${archived>1?'s':''}`:''}</p>
     <p>${albums} album${albums===1?'':'s'} complet${albums===1?'':'s'} · ${badges} badge${badges===1?'':'s'} obtenu${badges===1?'':'s'}</p>

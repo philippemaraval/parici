@@ -22,11 +22,11 @@ const states = {
   invalid: "Plus disponible",
   countered: "Contre-proposée",
 };
-export async function initSocial({ request, refresh }) {
+export async function initSocial({ request, refresh, config: sharedConfig }) {
   const prefix = "/api/collect/v2";
   let config;
   try {
-    config = await request(prefix + "/config");
+    config = sharedConfig || await request(prefix + "/config");
   } catch {
     return null;
   }
@@ -35,7 +35,18 @@ export async function initSocial({ request, refresh }) {
     user = String(me.userId);
   const panel = document.getElementById("collect-social-space");
   document.querySelector('[data-community-tab="social"]').hidden = false;
-  const api = (path, options) => request(prefix + path, options);
+  const cached=new Map(),pending=new Map();let cacheVersion=0;
+  const invalidate=()=>{cacheVersion++;cached.clear();pending.clear();};
+  window.addEventListener('focus',invalidate);window.addEventListener('storage',invalidate);window.addEventListener('collect:inventory-change',invalidate);window.addEventListener('camino:auth-change',invalidate);
+  async function api(path,options={}){
+    const method=options.method||'GET';
+    if(method!=='GET'){invalidate();try{return await request(prefix+path,options);}finally{invalidate();}}
+    const item=cached.get(path);if(item&&Date.now()-item.at<10000)return item.value;
+    if(pending.has(path))return pending.get(path);
+    const version=cacheVersion;
+    const promise=request(prefix+path,options).then(value=>{if(version===cacheVersion)cached.set(path,{value,at:Date.now()});return value;}).finally(()=>{if(pending.get(path)===promise)pending.delete(path);});
+    pending.set(path,promise);return promise;
+  }
   const send = (path, body, method = "POST") =>
     api(path, { method, body: JSON.stringify(body) });
   const dialog = document.createElement("dialog");
@@ -58,7 +69,7 @@ export async function initSocial({ request, refresh }) {
   status.className = "collect-social-status";
   status.setAttribute("role", "status");
   const tabButton=([v,n])=>`<button class="btn-secondary" type="button" data-social-tab="${v}">${n}</button>`;
-  panel.innerHTML=`<h3>Mes échanges</h3><p>Complète ta collection grâce à tes doublons.</p><nav class="collect-social-tabs collect-social-primary" aria-label="Mes échanges">${[['duplicates','Mes doublons'],['opportunities','Échanges possibles'],['offers','Mes propositions']].map(tabButton).join('')}</nav><details class="collect-social-more"><summary>Amis et outils avancés</summary><nav class="collect-social-tabs" aria-label="Autres outils d’échange">${[['friends','Amis'],['market','Marché'],['manage','Mes exemplaires'],['history','Historique']].map(tabButton).join('')}</nav></details><div id="collect-social-content"></div>`;
+  panel.innerHTML=`<nav class="collect-social-tabs collect-social-primary" aria-label="Mes échanges">${[['duplicates','Mes doublons'],['opportunities','Échanges possibles'],['offers','Mes propositions']].map(tabButton).join('')}</nav><details class="collect-social-more"><summary>Amis et outils avancés</summary><nav class="collect-social-tabs" aria-label="Autres outils d’échange">${[['friends','Amis'],['market','Marché'],['manage','Mes exemplaires'],['history','Historique']].map(tabButton).join('')}</nav></details><div id="collect-social-content"></div>`;
   panel.insertBefore(status, panel.querySelector("#collect-social-content"));
   const content = panel.querySelector("#collect-social-content");
   const suggestions=initExchangeSuggestions({api,send,content,showModal,modalAction,message,
@@ -199,7 +210,7 @@ export async function initSocial({ request, refresh }) {
         })
         .join("") || "<p>Aucune offre.</p>";
     if (!market) {
-      content.innerHTML = `<h3>Mes propositions</h3><p>25 propositions actives maximum · expiration après 7 jours.</p><div class="collect-social-list">${markup}</div>`;
+      content.innerHTML = `<p>25 propositions actives maximum · expiration après 7 jours.</p><div class="collect-social-list">${markup}</div>`;
     } else {
       if (!content.querySelector("#social-market-search"))
         content.innerHTML = `<h3>Marché de troc</h3><p>25 annonces actives maximum, indépendantes des propositions directes.</p><button class="btn-primary" id="social-create-listing">Publier une annonce</button><form id="social-market-search" class="collect-social-filters"><label>Carte proposée<input name="offered" type="search" maxlength="100"></label><label>Carte recherchée<input name="wanted" type="search" maxlength="100"></label><label>Famille<select name="family"><option value="">Toutes</option><option value="street">Rues</option><option value="district">Quartiers</option><option value="monument">Monuments</option><option value="bus">Bus</option></select></label><label>Rareté<select name="rarity"><option value="0">Toutes</option>${rarity
@@ -239,6 +250,7 @@ export async function initSocial({ request, refresh }) {
     content._offers = payload.offers;
   }
   async function confirmation(offerId) {
+    invalidate();
     const payload = await api("/offers"),
       o = payload.offers.find((o) => o.id === offerId);
     if (!o || o.state !== "active")
@@ -282,7 +294,7 @@ export async function initSocial({ request, refresh }) {
       wanted = new Map(),
       requestId = crypto.randomUUID();
     showModal(
-      `<h2>${market ? "Créer une annonce" : parent ? "Composer une réponse" : "Proposer un échange à " + esc(name)}</h2><p>1. Choisis les cartes de chaque côté. 2. Vérifie le récapitulatif. 3. Envoie la proposition.</p>${parent?.wanted_cards?.length ? `<p>${exact ? "Offre précise : respecte les cartes et quantités recherchées." : "Contre-proposition : les quantités sont libres."}</p>` : ""}<nav class="collect-composer-sides" aria-label="Étapes de l’échange"><button type="button" class="btn-secondary" data-compose-side="give" aria-pressed="true">1 · Je donne</button><button type="button" class="btn-secondary" data-compose-side="receive" aria-pressed="false">2 · ${market?"Je recherche":"Je reçois"}</button></nav><div class="collect-match collect-composer" data-side="give">${[
+      `<h2>${market ? "Créer une annonce" : parent ? "Composer une réponse" : "Échange avec " + esc(name)}</h2><p>1. Choisis les cartes de chaque côté. 2. Vérifie le récapitulatif. 3. Envoie la proposition.</p>${parent?.wanted_cards?.length ? `<p>${exact ? "Offre précise : respecte les cartes et quantités recherchées." : "Contre-proposition : les quantités sont libres."}</p>` : ""}<nav class="collect-composer-sides" aria-label="Étapes de l’échange"><button type="button" class="btn-secondary" data-compose-side="give" aria-pressed="true">1 · Je donne</button><button type="button" class="btn-secondary" data-compose-side="receive" aria-pressed="false">2 · ${market?"Je recherche":"Je reçois"}</button></nav><div class="collect-match collect-composer" data-side="give">${[
         ["give", "Tu proposes"],
         [
           "receive",
@@ -303,7 +315,12 @@ export async function initSocial({ request, refresh }) {
         dialog.querySelectorAll('[data-compose-side]').forEach(tab => tab.setAttribute('aria-pressed', String(tab === button)));
       };
     });
+    const pickerRequests={give:0,receive:0};
     async function picker(side) {
+      const ticket=++pickerRequests[side];
+      const list=dialog.querySelector(`[data-picker-list="${side}"]`);
+      list.innerHTML='<p role="status">Chargement des cartes…</p>';
+      try {
       const owner = side === "give" || market ? user : target;
       const form = dialog.querySelector(`[data-picker-search="${side}"]`),
         query = new URLSearchParams(new FormData(form));
@@ -312,6 +329,7 @@ export async function initSocial({ request, refresh }) {
       if (cardId && side === "receive") query.set("cardId", cardId);
       const payload = await api(`/inventory/${owner}?${query}`),
         node = dialog.querySelector(`[data-picker-list="${side}"]`);
+      if(ticket!==pickerRequests[side]||!list.isConnected||!dialog.open)return;
       node.innerHTML =
         payload.cards
           .filter((c) => (market && side === "receive") || c.count > 0)
@@ -319,7 +337,7 @@ export async function initSocial({ request, refresh }) {
             (c) =>
               `<fieldset class="collect-copy-picker"><legend>${esc(label(c))} · ${rarity[c.rarity]}${c.status === "archived" ? " · Archivée" : ""}</legend>${market && side === "receive" ? `<label>Quantité souhaitée<input type="number" min="0" max="10000" value="${wanted.get(String(c.id))?.quantity || 0}" data-wanted-card="${c.id}" data-wanted-name="${esc(label(c))}"></label>` : `<label class="collect-pick-quantity">Quantité à échanger<input type="number" min="0" max="${c.copies.filter(cp=>!cp.locked && !c.locked).length}" value="${c.copies.filter(cp=>selected[side].has(String(cp.id))).length}" data-pick-card="${c.id}" aria-label="Quantité : ${esc(label(c))}"></label><details><summary>Choisir les exemplaires précis</summary>${c.copies.map((copy) => `<label><input type="checkbox" data-pick-side="${side}" data-copy="${copy.id}" ${selected[side].has(String(copy.id)) ? "checked" : ""} ${copy.locked || c.locked ? "disabled" : ""}><span>${esc(origin(copy))}${copy.locked || c.locked ? " · Verrouillé" : ""}</span></label>`).join("")}</details>`}</fieldset>`,
           )
-          .join("") || "<p>Aucun exemplaire sur cette page.</p>";
+          .join("") || "<p>Aucune carte dans cette sélection.</p>";
       node._cards = payload.cards;
       dialog.querySelector(`[data-picker-page="${side}"]`).textContent =
         `${pages[side]} / ${Math.max(1, Math.ceil(payload.total / 50))}`;
@@ -327,6 +345,7 @@ export async function initSocial({ request, refresh }) {
         pages[side] <= 1;
       dialog.querySelector(`[data-picker-next="${side}"]`).disabled =
         pages[side] * 50 >= payload.total;
+      }catch(error){if(ticket!==pickerRequests[side]||!list.isConnected)return;list.innerHTML='<p role="status">Les cartes n’ont pas pu être chargées.</p><button type="button" class="btn-secondary" data-picker-retry>Réessayer</button>';list.querySelector('[data-picker-retry]').onclick=()=>picker(side);}
     }
     function selectionLabel(items) {
       const counts = new Map();
@@ -338,7 +357,7 @@ export async function initSocial({ request, refresh }) {
     function summary() {
       dialog.querySelector("#social-send-offer").disabled = !selected.give.size || (!market && !selected.receive.size);
       dialog.querySelector("#social-composer-summary").textContent =
-        `${selected.give.size} proposés : ${selectionLabel(selected.give)} · ${market ? [...wanted.values()].reduce((n, v) => n + v.quantity, 0) + " recherchés" : selected.receive.size + " à recevoir : " + selectionLabel(selected.receive)}`;
+        `Je donne : ${selected.give.size} — ${selectionLabel(selected.give)} · ${market ? [...wanted.values()].reduce((n, v) => n + v.quantity, 0) + " recherchés" : "Je reçois : " + selected.receive.size + " — " + selectionLabel(selected.receive)}`;
       dialog.querySelector("#social-offer-review").innerHTML = "";
     }
     for (const side of ["give", "receive"]) {
@@ -512,153 +531,169 @@ export async function initSocial({ request, refresh }) {
   }
   async function mountCard(node, card, publicView = false, targetName = null) {
     const stats = await api(`/cards/${card.id}/statistics`);
+    if (!node.isConnected) return;
+    const exchangePanel = node.querySelector('[data-card-panel="exchanges"]');
+    const copyPanel = node.querySelector('[data-card-panel="copies"]');
     const wrapper = document.createElement("section");
     wrapper.className = "collect-social-card";
-    node.append(wrapper);
-    wrapper.innerHTML = `<h3>Échanges et circulation</h3><p>${stats.trades} échanges · ${stats.activeoffers ?? stats.activeOffers} offres actives · ${stats.circulation} exemplaires · ${stats.owners} propriétaires</p><div class="collect-social-actions"><button class="btn-secondary" data-card-market="${esc(label(card))}">Voir les annonces</button><button class="btn-secondary" data-card-owners="${card.id}">Propriétaires disponibles</button></div><div class="collect-card-owner-list"></div>`;
-    wrapper.querySelector("[data-card-market]").onclick = action(async () => {
-      dialog.close();
+    if(exchangePanel)exchangePanel.replaceChildren(wrapper);else node.append(wrapper);
+    wrapper.innerHTML = `<h3>Échanges</h3><p>${stats.trades} échange${Number(stats.trades) === 1 ? "" : "s"} · ${stats.activeoffers ?? stats.activeOffers} offres actives${exchangePanel ? "" : ` · ${stats.circulation} exemplaires · ${stats.owners} propriétaires`}</p><div class="collect-social-actions"><button class="btn-secondary" data-card-market="${esc(label(card))}">Voir les annonces</button><button class="btn-secondary" data-card-owners="${card.id}">Propriétaires disponibles</button></div><div class="collect-card-owner-list"></div><p class="collect-card-feedback" role="status"></p>`;
+    const feedback = wrapper.querySelector(".collect-card-feedback");
+    const cardAction = fn => async event => {
+      event?.preventDefault();
+      const button = event?.target?.closest("button");
+      if (button?.disabled) return;
+      if (button) button.disabled = true;
+      feedback.textContent = "";
+      try { await fn(event); }
+      catch (error) { feedback.textContent = error.message; }
+      finally { if (button?.isConnected) button.disabled = false; }
+    };
+    wrapper.querySelector("[data-card-market]").onclick = cardAction(async () => {
+      node.closest("dialog")?.close();
       document.querySelector('[data-panel="community"]').click();
       document.querySelector('[data-community-tab="social"]').click();
       tab = "market";
       content.innerHTML = "";
       await render();
-      const input = content.querySelector('[name="offered"]');
-      input.value = card.name;
+      content.querySelector('[name="offered"]').value = card.name;
       await offerView(true);
     });
-    wrapper.querySelector("[data-card-owners]").onclick = action(async () => {
+    wrapper.querySelector("[data-card-owners]").onclick = cardAction(async () => {
       const owners = await api(`/cards/${card.id}/owners`);
-      wrapper.querySelector(".collect-card-owner-list").innerHTML =
-        owners
-          .map(
-            (p) =>
-              `<p>${profileLink(p)} <button class="btn-secondary" data-owner-compose="${p.id}" data-person-name="${esc(p.username)}">Proposer un échange</button></p>`,
-          )
-          .join("") || "<p>Aucun propriétaire disponible.</p>";
+      wrapper.querySelector(".collect-card-owner-list").innerHTML = owners.map(p =>
+        `<p>${profileLink(p)} <button class="btn-secondary" data-owner-compose="${p.id}" data-person-name="${esc(p.username)}">Proposer un échange</button></p>`
+      ).join("") || "<p>Aucun propriétaire disponible.</p>";
     });
-    wrapper.addEventListener("click", (e) => {
-      const b = e.target.closest("[data-owner-compose]");
-      if (b)
-        action(() =>
-          compose(
-            b.dataset.ownerCompose,
-            b.dataset.personName,
-            null,
-            false,
-            String(card.id),
-          ),
-        )(e);
+    wrapper.addEventListener("click", event => {
+      const button = event.target.closest("[data-owner-compose]");
+      if (button) cardAction(() => compose(button.dataset.ownerCompose,
+        button.dataset.personName, null, false, String(card.id)))(event);
     });
     if (publicView) {
+      if (copyPanel) copyPanel.innerHTML = `<p>${Number(card.copy_count) || 0} exemplaire${Number(card.copy_count) === 1 ? "" : "s"} dans cette collection.</p>`;
       if (targetName) {
         const person = await api("/players/" + encodeURIComponent(targetName));
         if (String(person.userId) !== user && person.canPropose) {
-          const b = document.createElement("button");
-          b.type = "button";
-          b.className = "btn-primary";
-          b.textContent = "Proposer un échange à " + person.username;
-          b.onclick = action(() =>
-            compose(
-              person.userId,
-              person.username,
-              null,
-              false,
-              String(card.id),
-            ),
-          );
-          wrapper.querySelector(".collect-social-actions").prepend(b);
+          const button = document.createElement("button");
+          button.type = "button"; button.className = "btn-primary";
+          button.textContent = "Proposer un échange à " + person.username;
+          button.onclick = cardAction(() => compose(person.userId, person.username, null, false, String(card.id)));
+          wrapper.querySelector(".collect-social-actions").prepend(button);
         }
       }
       return;
     }
     const [prefs, payload] = await Promise.all([
-        api(`/cards/${card.id}/settings`),
-        api(`/inventory/${user}?cardId=${card.id}`),
-      ]),
-      item = payload.cards.find((c) => String(c.id) === String(card.id));
+      api(`/cards/${card.id}/settings`), api(`/inventory/${user}?cardId=${card.id}`),
+    ]);
+    if (!node.isConnected) return;
+    const item = payload.cards.find(c => String(c.id) === String(card.id));
+    const copies = item?.copies || [];
     const own = document.createElement("section");
-    wrapper.append(own);
     own.className = "collect-card-management";
-    own.innerHTML = `<h3>Gérer cette carte</h3><form class="collect-copy-settings"><fieldset><legend>Échanges et visibilité</legend>${[
-      ["locked", "Protéger tous mes exemplaires", "Empêche leur échange et leur suppression."],
+    if(copyPanel)copyPanel.replaceChildren(own);else wrapper.append(own);
+    const preference = (key, title, help) => `<label><input type="checkbox" name="${key}" ${prefs[key] ? "checked" : ""}><span><strong>${title}</strong><small>${help}</small></span></label>`;
+    own.innerHTML = `<div class="collect-copy-settings"><fieldset><legend>Protection</legend>${preference("locked", "Protéger tous mes exemplaires", "Empêche leur échange et leur suppression.")}</fieldset></div><div class="collect-copy-heading"><h3>Mes exemplaires · ${copies.length}</h3><button type="button" class="btn-tertiary" data-copy-select aria-pressed="false" ${copies.length ? "" : "disabled"}>Sélectionner</button></div><fieldset class="collect-copy-picker"><legend class="sr-only">Mes exemplaires</legend>${copies.map(copy => {
+      const source = copy.source === "daily" ? "Daily" : copy.source === "weekly" ? "Défi hebdomadaire" : "Collect";
+      const attempts = copy.dailyAttemptCount ?? copy.daily_attempt_count ?? copy.dailyAttempts;
+      const acquired = copy.acquiredAt || copy.obtainedAt;
+      const shortDate = acquired ? new Date(acquired).toLocaleDateString("fr-FR", {day:"numeric",month:"short",year:"numeric"}) : "Date inconnue";
+      return `<div class="collect-copy-row"><input class="collect-copy-selection" type="checkbox" name="destroy-copy" value="${copy.id}" aria-label="Sélectionner l’exemplaire ${copy.id}" ${copy.locked || prefs.locked ? "disabled" : ""}><details class="collect-copy-provenance"><summary>${esc(source)} · ${esc(shortDate)}${copy.source === "daily" && attempts != null ? ` · ${Number(attempts)}/7` : ""}<span class="collect-copy-protection" ${copy.locked || prefs.locked ? "" : "hidden"}>Protégé</span></summary><p>${copy.acquisition === "trade" ? "Obtenu par échange" : "Gagné personnellement"}${acquired ? ` · ${date(acquired)}` : ""}</p><p>${esc(origin(copy))}</p></details><button type="button" class="btn-tertiary" data-copy-lock="${copy.id}" data-copy-locked="${Boolean(copy.locked)}" ${prefs.locked ? "disabled" : ""}>${copy.locked || prefs.locked ? "Protégé" : "Protéger"}</button></div>`;
+    }).join("") || "<p>Aucun exemplaire possédé.</p>"}</fieldset><div class="collect-copy-selection-actions" hidden><p>Choisis les exemplaires à supprimer.</p><button class="btn-tertiary collect-copy-destroy" type="button" disabled>Supprimer la sélection</button><p>Les exemplaires supprimés sortent définitivement de la circulation. Le quota de jeu reste inchangé.</p></div><p class="collect-copy-feedback" role="status"></p>`;
+    const exchangePreferences = document.createElement("section");
+    exchangePreferences.className = "collect-copy-settings collect-card-exchange-settings";
+    exchangePreferences.innerHTML = `<fieldset><legend>Échanges et visibilité</legend>${[
       ["hidden", "Masquer ma disponibilité", "Ne pas apparaître parmi les propriétaires disponibles."],
       ["open", "Accepter les propositions", "Même si je ne possède qu’un seul exemplaire."],
       ["wanted", "Rechercher cette carte en priorité", "Mettre cette carte en avant dans mes recherches."],
-    ]
-      .map(
-        ([k, n, help]) =>
-          `<label><input type="checkbox" name="${k}" ${prefs[k] ? "checked" : ""}><span><strong>${n}</strong><small>${help}</small></span></label>`,
-      )
-      .join(
-        "",
-      )}</fieldset><button class="btn-secondary">Enregistrer les préférences</button></form><fieldset class="collect-copy-picker"><legend>Mes exemplaires</legend><p class="collect-management-help">Sélectionne les exemplaires à supprimer. Tu peux protéger chacun séparément.</p>${(item?.copies || []).map((c) => `<div><label><input type="checkbox" name="destroy-copy" value="${c.id}" ${c.locked || prefs.locked ? "disabled" : ""}><span>${esc(origin(c))}<small>${c.acquisition === "trade" ? "Obtenu par échange" : "Gagné personnellement"} · acquisition le ${date(c.acquiredAt)}</small></span></label><button class="btn-tertiary" data-copy-lock="${c.id}" data-copy-locked="${c.locked}">${c.locked ? "Déverrouiller" : "Verrouiller"}</button></div>`).join("") || "<p>Aucun exemplaire possédé.</p>"}</fieldset><button class="btn-tertiary collect-copy-destroy" type="button">Supprimer les exemplaires sélectionnés</button><p>Chaque exemplaire supprimé sort définitivement de la circulation. Cette action ne libère pas le quota de jeu.</p>`;
+    ].map(values => preference(...values)).join("")}</fieldset><p role="status"></p>`;
+    wrapper.append(exchangePreferences);
+    const destroy = own.querySelector(".collect-copy-destroy");
+    const selectionActions = own.querySelector(".collect-copy-selection-actions");
+    const selectButton = own.querySelector("[data-copy-select]");
+    const updateSelection = () => {
+      const count = own.querySelectorAll('[name="destroy-copy"]:checked').length;
+      destroy.disabled = count === 0;
+      destroy.textContent = count ? `Supprimer la sélection (${count})` : "Supprimer la sélection";
+    };
+    selectButton.onclick = () => {
+      const selecting = own.classList.toggle("is-selecting");
+      selectButton.setAttribute("aria-pressed", String(selecting));
+      selectButton.textContent = selecting ? "Annuler" : "Sélectionner";
+      selectionActions.hidden = !selecting;
+      if (!selecting) own.querySelectorAll('[name="destroy-copy"]').forEach(input => { input.checked = false; });
+      updateSelection();
+    };
+    own.querySelectorAll('[name="destroy-copy"]').forEach(input => input.addEventListener("change", updateSelection));
     const reload = async () => {
-      wrapper.remove();
+      wrapper.remove(); own.remove();
       await mountCard(node, card, false);
       await refresh();
       if (tab === "manage") await manager();
     };
-    own.querySelector("form").onsubmit = action(async (e) => {
-      const f = new FormData(e.target);
-      await send(
-        `/cards/${card.id}/settings`,
-        Object.fromEntries(
-          ["locked", "hidden", "open", "wanted"].map((k) => [k, f.has(k)]),
-        ),
-        "PUT",
-      );
-      await reload();
+    const preferenceInputs = [...own.querySelectorAll('[name="locked"]'), ...exchangePreferences.querySelectorAll("input")];
+    for (const input of preferenceInputs) input.addEventListener("change", async () => {
+      const key = input.name, next = input.checked, previous = Boolean(prefs[key]);
+      const statusNode = key === "locked" ? own.querySelector(".collect-copy-feedback") : exchangePreferences.querySelector('[role="status"]');
+      preferenceInputs.forEach(control => { control.disabled = true; });
+      statusNode.textContent = "Enregistrement…";
+      try {
+        await send(`/cards/${card.id}/settings`, Object.fromEntries(["locked","hidden","open","wanted"].map(name => [name, name === key ? next : Boolean(prefs[name])])), "PUT");
+        prefs[key] = next;
+        statusNode.textContent = "Enregistré.";
+        if (key === "locked") {
+          own.querySelectorAll(".collect-copy-row").forEach((row, index) => {
+            const copy = copies[index], checkbox = row.querySelector("input"), lock = row.querySelector("[data-copy-lock]");
+            checkbox.disabled = next || copy.locked;
+            if (checkbox.disabled) checkbox.checked = false;
+            row.querySelector(".collect-copy-protection").hidden = !next && !copy.locked;
+            lock.disabled = next; lock.textContent = next || copy.locked ? "Protégé" : "Protéger";
+          });
+          updateSelection();
+        }
+      } catch (error) {
+        input.checked = previous;
+        statusNode.textContent = error.message || "L’enregistrement a échoué. Réessaie.";
+      } finally { preferenceInputs.forEach(control => { control.disabled = false; }); }
     });
-    own.querySelectorAll("[data-copy-lock]").forEach(
-      (b) =>
-        (b.onclick = action(async () => {
-          await send(
-            `/copies/${b.dataset.copyLock}/lock`,
-            { locked: b.dataset.copyLocked !== "true" },
-            "PUT",
-          );
-          await reload();
-        })),
-    );
-    own.querySelector(".collect-copy-destroy").onclick = action(async () => {
-      const chosen = [
-        ...own.querySelectorAll('[name="destroy-copy"]:checked'),
-      ].map((i) => i.value);
-      if (!chosen.length)
-        throw new Error("Choisis les exemplaires à supprimer.");
-      const selected = (item?.copies || []).filter((c) =>
-        chosen.includes(String(c.id)),
-      );
+    own.querySelectorAll("[data-copy-lock]").forEach(button => {
+      button.title = button.dataset.copyLocked === "true" ? "Retirer la protection de cet exemplaire" : "Protéger cet exemplaire";
+      button.onclick = async () => {
+        button.disabled = true;
+        try { await send(`/copies/${button.dataset.copyLock}/lock`, { locked: button.dataset.copyLocked !== "true" }, "PUT"); await reload(); }
+        catch (error) { own.querySelector(".collect-copy-feedback").textContent = error.message; if (button.isConnected) button.disabled = false; }
+      };
+    });
+    destroy.onclick = async () => {
+      const chosen = [...own.querySelectorAll('[name="destroy-copy"]:checked')].map(input => input.value);
+      if (!chosen.length) return;
+      const selected = copies.filter(copy => chosen.includes(String(copy.id)));
       const confirmation = document.createElement("dialog");
       confirmation.className = "collect-social-dialog";
       document.body.append(confirmation);
-      confirmation.innerHTML = `<h2>Supprimer définitivement ${chosen.length} exemplaire${chosen.length > 1 ? "s" : ""} ?</h2><p>${esc(label(card))}</p><ul>${selected.map((c) => `<li>${esc(origin(c))}</li>`).join("")}</ul>${chosen.length === item.count ? '<p class="collect-last-copy-warning">Tu supprimes ton dernier exemplaire : cette carte disparaîtra de ta collection et ton classement pourra baisser.</p>' : ""}<p>Ces exemplaires sortiront de la circulation. Cette action est irréversible.</p><button class="btn-secondary" data-cancel>Annuler</button><button class="btn-primary" data-confirm>Supprimer définitivement</button><p role="status"></p>`;
-      confirmation.querySelector("[data-cancel]").onclick = () =>
-        confirmation.close();
-      confirmation.addEventListener("close", () => confirmation.remove());
-      confirmation.addEventListener("cancel", (event) => {
-        if (confirmation.querySelector("[data-confirm]").disabled)
-          event.preventDefault();
+      confirmation.innerHTML = `<h2>Supprimer définitivement ${chosen.length} exemplaire${chosen.length > 1 ? "s" : ""} ?</h2><p>${esc(label(card))}</p><ul>${selected.map(copy => `<li>${esc(origin(copy))}</li>`).join("")}</ul>${chosen.length === Number(item?.count) ? '<p class="collect-last-copy-warning">Tu supprimes ton dernier exemplaire : cette carte disparaîtra de ta collection et ton classement pourra baisser.</p>' : ""}<p>Ces exemplaires sortiront de la circulation. Cette action est irréversible.</p><button class="btn-secondary" data-cancel>Annuler</button><button class="btn-primary" data-confirm>Supprimer définitivement</button><p role="status"></p>`;
+      confirmation.querySelector("[data-cancel]").onclick = () => confirmation.close();
+      confirmation.addEventListener("click", event => {
+        const bounds = confirmation.getBoundingClientRect();
+        if (event.target === confirmation && !confirmation.querySelector("[data-confirm]").disabled &&
+            (event.clientX < bounds.left || event.clientX > bounds.right || event.clientY < bounds.top || event.clientY > bounds.bottom)) confirmation.close();
       });
+      confirmation.addEventListener("close", () => confirmation.remove());
+      confirmation.addEventListener("cancel", event => { if (confirmation.querySelector("[data-confirm]").disabled) event.preventDefault(); });
       confirmation.showModal();
       confirmation.querySelector("[data-confirm]").onclick = async () => {
-        const b = confirmation.querySelector("[data-confirm]");
-        b.disabled = true;
-        confirmation.querySelector("[data-cancel]").disabled = true;
+        const button = confirmation.querySelector("[data-confirm]");
+        button.disabled = true; confirmation.querySelector("[data-cancel]").disabled = true;
         try {
           await send("/copies", { copyIds: chosen, confirmed: true }, "DELETE");
-          await reload();
-          confirmation.close();
-          node.closest("dialog.collect-card-dialog")?.close();
-          message("Exemplaires supprimés de la circulation.");
-        } catch (e) {
-          confirmation.querySelector('[role="status"]').textContent = e.message;
-          b.disabled = false;
-          confirmation.querySelector("[data-cancel]").disabled = false;
+          await reload(); confirmation.close(); node.closest("dialog.collect-card-dialog")?.close(); message("Exemplaires supprimés de la circulation.");
+        } catch (error) {
+          confirmation.querySelector('[role="status"]').textContent = error.message;
+          button.disabled = false; confirmation.querySelector("[data-cancel]").disabled = false;
         }
       };
-    });
+    };
   }
   async function render() {
     const mine = ++generation;
@@ -717,7 +752,7 @@ export async function initSocial({ request, refresh }) {
         await render();
       }
     if (b.dataset.block) {
-      if (!confirm("Bloquer ce joueur et clôturer vos propositions en cours ?"))
+      if (!confirm("Bloquer ce joueur et clôturer tes propositions en cours ?"))
         return;
       await send("/blocks/" + b.dataset.block, {}, "PUT");
       await render();
@@ -803,6 +838,7 @@ export async function initSocial({ request, refresh }) {
     return { albums, personal };
   }
   return { render, mountCard, attachProfile, progress, user, compose,
+    async openOffer(id){tab="offers";await render();const item=content.querySelector(`[data-offer="${Number(id)}"]`);if(item){item.tabIndex=-1;item.scrollIntoView({block:"center"});item.focus();}else message("Cette proposition n’est plus disponible.");},
     showOpportunities:async cardId=>{suggestionCard=cardId||null;tab='opportunities';await render();},
     async hasOpportunities(cardId){const payload=await api('/opportunities?cardId='+encodeURIComponent(cardId));return Boolean(payload.opportunities?.length);}
   };

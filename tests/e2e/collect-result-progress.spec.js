@@ -201,6 +201,17 @@ test("result shows three album changes and opens the targeted personal album", a
   await setup(page);
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
+  await page.route("**/api/collect/leaderboard", (route) =>
+    route.fulfill({
+      json: Array.from({ length: 9 }, (_, i) => ({
+        rank: i + 1,
+        position: i + 1,
+        username: `Joueur ${i + 1}`,
+        owned_cards: 20 - i,
+        total_copies: 25 - i,
+      })),
+    }),
+  );
   await page.route("**/api/collect/games", (r) =>
     r.fulfill({
       json: {
@@ -287,7 +298,7 @@ test("result shows three album changes and opens the targeted personal album", a
   await expect(result).toContainText("Premiers pas");
   await expect(result.locator("li")).toHaveCount(3);
   await expect(result).toContainText("Voir les autres albums (+4)");
-  await expect(page.locator("#collect-next")).toHaveText("Rejouer");
+  await expect(page.locator("#collect-next")).toHaveText("Lieu suivant");
   for (const width of [320, 390, 1440]) {
     await page.setViewportSize({ width, height: 900 });
     expect(
@@ -295,6 +306,16 @@ test("result shows three album changes and opens the targeted personal album", a
         () => document.documentElement.scrollWidth <= innerWidth,
       ),
     ).toBe(true);
+    const actions = page.locator(
+      "#approved-result-share button, .approved-collect-ranking-preview > button",
+    );
+    await expect(actions).toHaveCount(3);
+    for (const action of await actions.all()) {
+      await expect(action).toBeVisible();
+      await expect(action).toHaveCSS("border-top-color", "rgb(196, 56, 50)");
+      await expect(action).toHaveCSS("padding-left", "16px");
+      expect((await action.boundingBox()).height).toBeGreaterThanOrEqual(44);
+    }
   }
   await result.locator("summary").click();
   for (const [width, height] of [

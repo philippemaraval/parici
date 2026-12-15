@@ -38,8 +38,11 @@ for (const zone of [
     await expect(page.locator("#map-status")).toHaveText("Carte OK", {
       timeout: 20000,
     });
-    await page.locator("#mode-select-button").click();
-    await page.locator(`#mode-select-list [data-value="${zone}"]`).click();
+    await page.locator(".approved-modify").click();
+    await page.locator(`.approved-setup-dialog [data-value="${zone}"]`).click();
+    await page
+      .locator('.approved-setup-dialog [data-value="classique"]')
+      .click();
     await page.locator("#restart-btn").click();
     await expect.poll(() => received).toBe(1);
     // A second click delivered while the API is still preparing the game.
@@ -89,8 +92,11 @@ test("first metro launch waits for server acceptance and stays in the menu on re
   await expect(page.locator("#map-status")).toHaveText("Carte OK", {
     timeout: 20000,
   });
-  await page.locator("#mode-select-button").click();
-  await page.locator('#mode-select-list [data-value="stations-metro"]').click();
+  await page.locator(".approved-modify").click();
+  await page
+    .locator('.approved-setup-dialog [data-value="stations-metro"]')
+    .click();
+  await page.locator('.approved-setup-dialog [data-value="classique"]').click();
   await page.locator("#restart-btn").click();
   await expect.poll(() => requests).toBe(1);
   try {

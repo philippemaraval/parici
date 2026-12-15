@@ -19,6 +19,7 @@ export function saveCurrentUserToStorage(user) {
       window.localStorage.setItem(PERSISTENT_TOKEN_STORAGE_KEY, token);
       window.sessionStorage.setItem(SESSION_TOKEN_STORAGE_KEY, token);
     }
+    window.dispatchEvent(new CustomEvent("camino:authenticated"));
   } catch (error) {
     console.warn("Impossible de sauvegarder l’utilisateur.", error);
   }

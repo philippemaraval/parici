@@ -386,20 +386,28 @@ async function inventory(pool, viewer, target, query = {}, unpaged = false) {
     throw fail("Filtres invalides");
   const rows = (
     await pool.query(
-      `WITH inv AS(SELECT c.id,c.name,c.family,c.status,c.collection_number,
+      `WITH canonical_copies AS MATERIALIZED (
+ SELECT cp.*,COALESCE(m.canonical_card_id,cp.card_id) AS canonical_id FROM card_copies cp
+ LEFT JOIN collect_card_merges m ON m.source_card_id=cp.card_id WHERE cp.user_id=$1
+), counts AS (
+ SELECT canonical_id,COUNT(*)::int AS count,COUNT(*) FILTER(WHERE acquisition='earned')::int AS earned,
+ COUNT(*) FILTER(WHERE NOT locked)::int AS unlocked FROM canonical_copies GROUP BY canonical_id
+), inv AS (
+ SELECT c.id,c.name,c.family,c.status,c.collection_number,
  CASE WHEN c.fragments_enabled THEN 5 ELSE c.current_rarity END AS rarity,COALESCE(c.image_override,c.image_reference) AS image_reference,
  COALESCE(s.locked,FALSE) AS locked,COALESCE(s.hidden,FALSE) AS hidden,COALESCE(s.open_to_offers,FALSE) AS open,COALESCE(s.wanted,FALSE) AS wanted,
- COUNT(cp.id)::int AS count,COUNT(cp.id) FILTER(WHERE cp.acquisition='earned')::int AS earned,
- COUNT(cp.id) FILTER(WHERE NOT cp.locked)::int AS unlocked,
- COALESCE(jsonb_agg(jsonb_build_object('id',cp.id::text,'source',cp.source,'dailyDate',cp.daily_date,'dailyAttemptCount',cp.daily_attempt_count,'originAt',cp.obtained_at,'acquiredAt',cp.acquired_at,'acquisition',cp.acquisition,'locked',cp.locked) ORDER BY cp.id) FILTER(WHERE cp.id IS NOT NULL),'[]') AS copies
+ COALESCE(cp.count,0)::int AS count,COALESCE(cp.earned,0)::int AS earned,COALESCE(cp.unlocked,0)::int AS unlocked
  FROM cards c LEFT JOIN collect_card_merges merged ON merged.source_card_id=c.id
- LEFT JOIN card_copies cp ON cp.user_id=$1 AND(cp.card_id=c.id OR cp.card_id IN(SELECT source_card_id FROM collect_card_merges WHERE canonical_card_id=c.id))
- LEFT JOIN collect_card_social_settings s ON s.user_id=$1 AND s.card_id=c.id
- WHERE merged.source_card_id IS NULL AND(c.status='active' OR cp.id IS NOT NULL) GROUP BY c.id,s.locked,s.hidden,s.open_to_offers,s.wanted), filtered AS(
- SELECT *,NOT locked AND NOT hidden AND unlocked>0 AND(count>=2 OR open) AS available FROM inv)
+ LEFT JOIN counts cp ON cp.canonical_id=c.id LEFT JOIN collect_card_social_settings s ON s.user_id=$1 AND s.card_id=c.id
+ WHERE merged.source_card_id IS NULL AND(c.status='active' OR cp.count>0)
+), filtered AS (
+ SELECT *,NOT locked AND NOT hidden AND unlocked>0 AND(count>=2 OR open) AS available FROM inv
+), paged AS (
  SELECT *,COUNT(*) OVER()::int AS total FROM filtered WHERE ($6::bigint IS NULL OR id=$6) AND ($2='' OR name ILIKE '%'||$2||'%')
  AND($3='all' OR($3='owned' AND count>0) OR($3='available' AND available) OR($3='wanted' AND wanted) OR($3='missing' AND count=0) OR($3='earned' AND earned>0) OR($3='trade' AND count>earned))
- ORDER BY family,name,id LIMIT $5 OFFSET $4`,
+ ORDER BY family,name,id LIMIT $5 OFFSET $4
+) SELECT p.*,COALESCE((SELECT jsonb_agg(jsonb_build_object('id',cp.id::text,'source',cp.source,'dailyDate',cp.daily_date,'dailyAttemptCount',cp.daily_attempt_count,'originAt',cp.obtained_at,'acquiredAt',cp.acquired_at,'acquisition',cp.acquisition,'locked',cp.locked) ORDER BY cp.id) FROM canonical_copies cp WHERE cp.canonical_id=p.id),'[]'::jsonb) AS copies
+ FROM paged p ORDER BY p.family,p.name,p.id`,
       [target, search, filter, (page - 1) * 50, unpaged ? 6000 : 50, cardId],
     )
   ).rows;

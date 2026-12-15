@@ -32,7 +32,7 @@ test("navigation des modes Camino et Daily", async ({ page }) => {
   await page.setViewportSize({ width: 412, height: 915 });
   await page.goto("/?view=camino");
   await expect(page.locator("body")).toHaveClass(/app-ready/);
-  await expect(page.locator("#restart-btn")).toHaveText("Commencer la session");
+  await expect(page.locator("#restart-btn")).toHaveText("Jouer");
   await expect(page.locator("#target-street")).toHaveText("—");
 
   await page.goto("/?view=daily");

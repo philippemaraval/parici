@@ -33,12 +33,14 @@
   <link rel="stylesheet" href="/src/public/css/collect-social.css">
   <link rel="stylesheet" href="/src/public/css/site-experience.css">
   <script type="module" src="/src/public/js/site-experience.js"></script>
+<link rel="stylesheet" href="/src/public/css/approved-ui.css">
+<script defer src="/src/public/js/approved-ui.js"></script>
 </head>
 <body class="collect-page site-shell-page">
   <div class="site-shell-top">
     <header class="site-header">
       <div><h1 class="site-header__title"><a href="/">Parici</a></h1>
-      <p class="site-header__subtitle">Connaissez-vous vraiment votre ville ?</p></div>
+      <p class="site-header__subtitle">Connais-tu vraiment ta ville ?</p></div>
       <div id="app-version" class="app-version-pill site-header__version" aria-label="Version du jeu">V0.5.0</div>
       <button id="site-notification-bell" class="site-header__control site-header__control--notifications" type="button" aria-label="Notifications" aria-expanded="false" aria-controls="site-notifications"><svg class="camino-ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 16h14l-2-3V9a5 5 0 0 0-10 0v4ZM10 20h4M12 2v2"/></svg><span id="site-notification-count" class="site-notification-count" hidden></span></button>
 
@@ -70,10 +72,10 @@
           <div class="panel-title-row">
             <h3 id="collect-auth-title" class="panel-title panel-title--compact">Défi Collect</h3>
             <p class="game-login-prompt">
-              <a href="/?view=profile#profile">Connectez-vous</a> pour lancer Collect.
+              <a href="/?view=profile#profile">Connecte-toi</a> pour lancer Collect.
             </p>
           </div>
-          <p class="collect-auth-intro">Vos cartes sont conservées dans votre collection Parici.</p>
+          <p class="collect-auth-intro">Tes cartes sont conservées dans ta collection Parici.</p>
         </section>
         <section id="collect-review-end" class="collect-review-end" hidden aria-live="polite"><h3>Révision terminée</h3><p id="collect-review-summary"></p><button type="button" id="collect-review-continue" class="btn-primary">Continuer à réviser</button><button type="button" id="collect-review-return" class="btn-secondary">Retour à ma collection</button></section><div id="collect-game-controls" class="collect-game-controls panel target-panel" hidden>
           <button id="collect-exit" class="btn-secondary" type="button" hidden>Quitter la partie</button>

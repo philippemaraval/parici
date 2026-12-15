@@ -1,3 +1,4 @@
+import { copyTextToClipboard } from "./clipboard.js";
 import { renderCollectProfileSummary } from "./public/js/collect-profile-summary.js";
 
 import { avatarMarkup, iconMarkup } from "./public/js/camino-art.js";
@@ -221,7 +222,7 @@ function buildReferralPanelHtml(profile) {
     <details class="profile-section-collapsible profile-invite"><summary>Inviter des proches</summary><section class="profile-referral-card">
       <div class="profile-referral-header">
         <div>
-          <div class="profile-referral-title">Jouez à plusieurs</div>
+          <div class="profile-referral-title">Joue à plusieurs</div>
           ${buildReferralHeaderHtml(profile)}
         </div>
         <div class="profile-referral-count">${tier1Count}/3<small>parrainages validés</small></div>
@@ -262,16 +263,15 @@ function bindReferralCopyButton(profileContent) {
       return;
     }
 
-    try {
-      await navigator.clipboard.writeText(referralCode);
+    if (await copyTextToClipboard(referralCode)) {
       button.classList.add("is-copied");
       button.title = "Code copié";
       setTimeout(() => {
         button.classList.remove("is-copied");
         button.title = "Copier le code de parrainage";
       }, 1400);
-    } catch (error) {
-      button.title = referralCode;
+    } else {
+      button.title = "Copie impossible. Code de parrainage " + referralCode;
     }
   });
 }
@@ -375,7 +375,7 @@ function buildProfileCompactStatsHTML(profile, zoneLabels) {
     .sort((left, right) => toNumber(left.success_rate) - toNumber(right.success_rate))[0];
   const insight = weakestMode
     ? `Zone à travailler: ${getModeLabel(weakestMode.mode, zoneLabels)} (${toNumber(weakestMode.success_rate).toFixed(1)}% de réussite).`
-    : "Jouez quelques parties pour voir votre progression.";
+    : "Joue quelques parties pour voir ta progression.";
 
   const maxWeeklyGames = Math.max(1, ...weeklyProgress.map((row) => toNumber(row.games_played, 0)));
   const weeklyChartHtml = weeklyProgress.length > 0
@@ -454,7 +454,7 @@ function buildProfileCompactStatsHTML(profile, zoneLabels) {
         </details>
 
         <details class="profile-stats-section">
-          <summary>Votre aisance par arrondissement</summary>
+          <summary>Ton aisance par arrondissement</summary>
           <div class="profile-stats-section-content">
             <div class="profile-heatmap" data-profile-heatmap>Chargement de la carte…</div>
             <div class="profile-heatmap-legend"><span style="--heat:#e4e7eb">Sans résultat</span><span style="--heat:#db7951">Moins de 45 %</span><span style="--heat:#f2a900">45 à 69 %</span><span style="--heat:#33865b">70 % et plus</span></div>
@@ -619,6 +619,7 @@ export function updateUserUIRuntime({
   }
 }
 
+let profileRequest = 0;
 export function loadProfileRuntime({
   currentUser,
   apiUrl,
@@ -634,6 +635,7 @@ export function loadProfileRuntime({
   onProfileRendered,
   onAuthFailure,
 }) {
+  const request = ++profileRequest;
   if (!currentUser || !currentUser.token) {
     return;
   }
@@ -674,6 +676,7 @@ export function loadProfileRuntime({
       return response.json();
     })
     .then((profile) => {
+      if (request !== profileRequest) return;
       try {
         if (currentUser) {
           const nextAvatar = profile.avatar || "👤";
@@ -707,7 +710,7 @@ export function loadProfileRuntime({
 
         const badges = computeBadgesRuntime(profile, hasReachedGlobalRank, hasReachedVilleRank);
         const unlocked = badges.filter((badge) => badge.unlocked);
-        const renderReward = (badge) => `<div class="profile-badge ${badge.unlocked ? "unlocked" : "locked"}" tabindex="0" title="${escapeHtml(badge.name)} — ${escapeHtml(badge.desc)}" aria-label="${escapeHtml(badge.name)} : ${badge.unlocked ? "débloqué" : "verrouillé"}. ${escapeHtml(badge.desc)}">
+        const renderReward = (badge, hidden = false) => `<div ${hidden ? "hidden data-extra-badge" : ""} class="profile-badge ${badge.unlocked ? "unlocked" : "locked"}" tabindex="0" title="${escapeHtml(badge.name)} — ${escapeHtml(badge.desc)}" aria-label="${escapeHtml(badge.name)} : ${badge.unlocked ? "débloqué" : "verrouillé"}. ${escapeHtml(badge.desc)}">
           <span class="badge-emoji">${badge.unlocked ? avatarMarkup(badge.emoji) : iconMarkup("lock")}</span>
           <span class="badge-name">${escapeHtml(badge.name)}</span>
         </div>`;
@@ -715,34 +718,34 @@ export function loadProfileRuntime({
         const modeSummaries = `${renderCollectProfileSummary(profile.collect, profile.username)}${profile.explorer ? `<section class="profile-daily-summary" aria-label="Votre progression Explorer"><h3 class="profile-section-heading">Explorer · Paris à pied</h3><p>${Number(profile.explorer.solved_count)} énigmes résolues${profile.explorer.completed ? " · Parcours terminé" : ""}</p></section>` : ""}`;
         let html = `
           <div class="profile-header">
-            <div class="profile-avatar">${avatarMarkup(profile.avatar)}</div>
+            <button type="button" id="btn-edit-avatar" class="profile-avatar approved-avatar" aria-label="Changer d’avatar">${avatarMarkup(profile.avatar)}<span class="approved-avatar-edit">${iconMarkup("edit")}</span></button>
             <div class="profile-info">
               <div class="profile-name">${escapeHtml(profile.username)}</div>
               <div class="profile-title"><a href="/arbre-rangs.html" class="profile-rank-link" title="Voir ma progression dans les rangs">${globalTitle}</a></div>
               <p class="profile-member-since">Membre depuis le ${memberSince}</p>
             </div>
           </div>
-          <button type="button" class="profile-avatar-action" id="btn-edit-avatar">${iconMarkup("edit")} Changer d’avatar</button>
-          <div class="profile-stats-grid" aria-label="Votre activité en bref">
-            <div class="profile-stat"><span class="profile-stat-value">${totalGames}</span><span class="profile-stat-label">Parties jouées</span></div>
-            <div class="profile-stat"><span class="profile-stat-value">${dailySuccesses}<small>/${dailyTotalDays}</small></span><span class="profile-stat-label">Daily réussis</span></div>
-            <div class="profile-stat"><span class="profile-stat-value">${unlocked.length}<small>/${badges.length}</small></span><span class="profile-stat-label">Récompenses</span></div>
-          </div>
+
+          <section class="profile-daily-summary profile-general-summary" aria-label="Ton activité en bref">
+            <h3 class="profile-section-heading">Ton activité en bref</h3>
+            <div class="profile-daily-metrics">
+              <span>Parties libres <strong>${totalGames}</strong></span>
+              <span>Daily réussis <strong>${dailySuccesses}<small>/${dailyTotalDays}</small></strong></span>
+              <span>Badges <strong>${unlocked.length}<small>/${badges.length}</small></strong></span>
+            </div>
+          </section>
           <section class="profile-daily-summary" aria-labelledby="profile-daily-heading">
-            <h3 id="profile-daily-heading" class="profile-section-heading">Votre rendez-vous Daily</h3>
+            <h3 id="profile-daily-heading" class="profile-section-heading">Ton rendez-vous Daily</h3>
             ${dailyTotalDays > 0
-              ? `<span>En moyenne, ${dailyAverageAttempts.toFixed(1)} essais pour trouver la rue.</span><br><span class="profile-daily-current-streak">🔥 Série actuelle : ${parseInt(profile.daily?.current_streak) || 0}</span><br><span class="profile-daily-best-streak">🏆 Meilleure série : ${parseInt(profile.daily?.max_streak) || 0}</span>`
+              ? `<div class="profile-daily-metrics"><span>Essais moyens <strong>${dailyAverageAttempts.toFixed(1)}</strong></span><span class="profile-daily-current-streak">Série actuelle <strong>${parseInt(profile.daily?.current_streak) || 0}</strong></span><span class="profile-daily-best-streak">Meilleure série <strong>${parseInt(profile.daily?.max_streak) || 0}</strong></span></div>`
               : `<span>Une nouvelle rue à découvrir chaque jour.</span><br><a href="/?view=daily">Jouer mon premier Daily</a>`}
           </section>
           ${modeSummaries}
           <section class="profile-rewards" aria-labelledby="profile-rewards-heading">
-            <h3 id="profile-rewards-heading" class="profile-section-heading">Vos récompenses</h3>
-            <p class="profile-section-copy">${unlocked.length ? "Des souvenirs de vos parties, à porter en avatar." : "Jouez votre première partie pour commencer la collection."}</p>
-            ${unlocked.length ? `<div class="profile-reward-preview">${unlocked.slice(0, 4).map(renderReward).join("")}</div>` : ""}
-            <details class="profile-section-collapsible">
-              <summary>Voir toute la collection · ${unlocked.length}/${badges.length}</summary>
-              <div class="profile-badges-grid">${badges.map(renderReward).join("")}</div>
-            </details>
+            <h3 id="profile-rewards-heading" class="profile-section-heading">Tes récompenses</h3>
+            <p class="profile-section-copy">${unlocked.length ? "Des souvenirs de tes parties, à porter en avatar." : "Joue ta première partie pour commencer la collection."}</p>
+            <div id="profile-badges" class="profile-badges-grid profile-reward-preview">${[...unlocked, ...badges.filter(badge => !badge.unlocked)].map((badge, index) => renderReward(badge, index >= Math.min(4, unlocked.length))).join("")}</div>
+            <button type="button" id="profile-badges-toggle" class="btn-secondary" aria-expanded="false" aria-controls="profile-badges">Tous mes badges · ${unlocked.length}/${badges.length}</button>
           </section>
           <details class="profile-analysis">
             <summary>Statistiques et progression</summary>
@@ -784,12 +787,13 @@ export function loadProfileRuntime({
       }
     })
     .catch((error) => {
+      if (request !== profileRequest) return;
       if (isAuthFailureStatus(error?.httpStatus)) {
         if (typeof onAuthFailure === "function") {
           onAuthFailure(error);
           return;
         }
-        profileContent.innerHTML = '<p class="profile-unavailable">Session expirée. Reconnectez-vous.</p>';
+        profileContent.innerHTML = '<p class="profile-unavailable">Session expirée. Reconnecte-toi.</p>';
         return;
       }
       const reason = escapeHtml(getProfileErrorMessage(error));
@@ -986,7 +990,7 @@ export function sendScoreToServerRuntime({
         sessionId: payload.sessionId,
       }),
     })
-      .then(async(response) => {const result=await response.json();if(!response.ok)throw new Error(result.error || "Résultat non enregistré");return result;})
+      .then(async(response) => {const result=await response.json();if(!response.ok)throw Object.assign(new Error(result.error || "Résultat non enregistré"),{status:response.status});return result;})
       .then((result) => {
         loadAllLeaderboards();
         return result;

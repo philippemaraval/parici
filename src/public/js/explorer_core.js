@@ -85,7 +85,7 @@
       }
     } catch (error) {
       console.error("Explorer initialization failed:", error?.message || error);
-      setFeedback("Le chargement a rencontré un problème. Réessayez dans quelques instants.", "error");
+      setFeedback("Le chargement a rencontré un problème. Réessaie dans quelques instants.", "error");
     } finally {
       render();
       flushSyncQueue();
@@ -190,7 +190,7 @@
       setFeedback("");
       render();
     } catch (error) {
-      setFeedback("La recherche n’a pas pu démarrer. Vérifiez votre connexion puis réessayez.", "error");
+      setFeedback("La recherche n’a pas pu démarrer. Vérifie ta connexion puis réessaie.", "error");
     } finally {
       if (button) {
         button.disabled = false;
@@ -292,7 +292,7 @@
       return;
     }
     if (state.currentRiddleId && !state.solved[String(state.currentRiddleId)]) {
-      setFeedback("Trouvez la rue en cours pour débloquer l’énigme suivante.", "info");
+      setFeedback("Trouve la rue en cours pour débloquer l’énigme suivante.", "info");
       render();
       return;
     }
@@ -387,6 +387,7 @@
   }
 
   function render() {
+    document.body.classList.toggle("approved-explorer-started",Boolean(state.started||state.completed));
     const solvedItems = Object.values(state.solved || {});
     const totalScore = solvedItems.reduce((sum, item) => sum + (Number(item.points_earned) || 0), 0);
     els["explorer-score"].textContent = String(totalScore);
@@ -485,9 +486,11 @@
     );
     els["explorer-final-score"].textContent = String(totalScore);
     els["explorer-final-time"].textContent = `${Math.round(totalSeconds / 60)} min`;
-    els["explorer-album"].innerHTML = Object.values(state.photos || {})
+    const photos = Object.values(state.photos || {}).filter(Boolean);
+    els["explorer-export-album"].disabled = photos.length === 0;
+    els["explorer-album"].innerHTML = photos
       .map((src) => `<img src="${src}" alt="Photo locale de plaque de rue">`)
-      .join("");
+      .join("") || "<p>Aucune photo disponible sur cet appareil.</p>";
   }
 
   function startTimer() {
@@ -910,7 +913,26 @@
     });
   }
 
+  function levenshteinDistance(a, b) {
+    const left = String(a || "");
+    const right = String(b || "");
+    const matrix = Array.from({ length: left.length + 1 }, (_, index) => [index]);
+    for (let j = 1; j <= right.length; j += 1) matrix[0][j] = j;
+    for (let i = 1; i <= left.length; i += 1) {
+      for (let j = 1; j <= right.length; j += 1) {
+        const cost = left[i - 1] === right[j - 1] ? 0 : 1;
+        matrix[i][j] = Math.min(
+          matrix[i - 1][j] + 1,
+          matrix[i][j - 1] + 1,
+          matrix[i - 1][j - 1] + cost,
+        );
+      }
+    }
+    return matrix[left.length][right.length];
+  }
+
   function exportAlbum() {
+    if (!Object.values(state.photos || {}).some(Boolean)) return;
     const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>Album Parici Explorer</title></head><body>${Object.values(state.photos || {}).map((src) => `<img style="max-width:100%;margin:12px 0;display:block" src="${src}">`).join("")}</body></html>`;
     const blob = new Blob([html], { type: "text/html" });
     const link = document.createElement("a");

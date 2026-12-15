@@ -58,6 +58,8 @@
     <script defer src="/src/public/js/page-gestures.js?v=20261011"></script>
     <link rel="stylesheet" href="/src/public/css/site-experience.css">
     <script type="module" src="/src/public/js/site-experience.js"></script>
+    <link rel="stylesheet" href="/src/public/css/approved-ui.css">
+    <script defer src="/src/public/js/approved-ui.js"></script>
   </head>
   <body class="explorer-shell site-shell-page">
     <div class="site-shell-top">
@@ -65,7 +67,7 @@
         <div>
           <h1 class="site-header__title"><a href="/">Parici</a></h1>
           <p class="site-header__subtitle">
-            Connaissez-vous vraiment votre ville ?
+            Connais-tu vraiment ta ville ?
           </p>
         </div>
         <div class="site-header__version">V0.5.0</div>
@@ -147,16 +149,10 @@
         <p class="explorer-mobile-required__eyebrow">
           Expérience sur le terrain
         </p>
-        <h2>Continuez sur votre smartphone</h2>
-        <p>
-          Explorer se joue en marchant dans Paris. La géolocalisation confirme
-          que vous êtes près de la rue recherchée, puis l’appareil photo permet
-          de vérifier sa plaque.
-        </p>
-        <p>
-          Ouvrez <strong>parici.onrender.com/explorer.html</strong> depuis votre
-          smartphone pour commencer le parcours.
-        </p>
+        <h2>Continue sur ton téléphone</h2>
+        <p>Explorer se joue en marchant dans Paris. Scanne ce code pour ouvrir le parcours sur ton téléphone.</p>
+        <img id="approved-explorer-qr" width="180" height="180" alt="Code QR pour ouvrir Explorer">
+        <p><a id="approved-explorer-link" href="/explorer.html">Ouvrir Explorer</a></p>
         <a class="explorer-btn explorer-btn-secondary" href="/"
           >Retour à l’accueil</a
         >
@@ -201,7 +197,7 @@
         <h2>Prêt à explorer le Marais ?</h2>
         <p>
           Huit énigmes à découvrir à pied.
-          <a href="/?view=profile#profile">Connectez-vous à votre profil</a>
+          <a href="/?view=profile#profile">Connecte-toi à votre profil</a>
           pour conserver votre progression.
         </p>
         <p>

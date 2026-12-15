@@ -30,6 +30,32 @@ async function listAlbums(pool, userId) {
     )
   ).rows;
 }
+async function cardAlbums(
+  pool,
+  userId,
+  cardId,
+  { includePersonal = true } = {},
+) {
+  const id = albumId(cardId);
+  return (
+    await pool.query(
+      `WITH canonical AS (
+    SELECT COALESCE((SELECT canonical_card_id FROM collect_card_merges WHERE source_card_id=$2::bigint),$2::bigint) AS id
+  ), members AS (
+    SELECT id FROM canonical UNION SELECT source_card_id FROM collect_card_merges WHERE canonical_card_id=(SELECT id FROM canonical)
+  )
+  SELECT DISTINCT a.slug,a.name,NULL::text AS personal_id,false AS personal
+    FROM albums a JOIN album_cards ac ON ac.album_id=a.id
+    WHERE a.active AND ac.card_id IN (SELECT id FROM members)
+  UNION
+  SELECT DISTINCT 'personal-'||a.id::text AS slug,a.name,a.id::text AS personal_id,true AS personal
+    FROM collect_personal_albums a JOIN collect_personal_album_cards ac ON ac.album_id=a.id
+    WHERE $3::boolean AND a.user_id=$1 AND ac.card_id IN (SELECT id FROM members)
+  ORDER BY personal,name`,
+      [userId, id, includePersonal],
+    )
+  ).rows;
+}
 async function createAlbum(pool, userId, name) {
   name = typeof name === "string" ? name.trim() : "";
   if (!name || name.length > 60)
@@ -175,7 +201,9 @@ async function deleteAlbum(pool, userId, id) {
   return { deleted: true };
 }
 module.exports = {
+  ownedAlbum,
   listAlbums,
+  cardAlbums,
   createAlbum,
   catalog,
   addCards,

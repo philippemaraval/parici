@@ -1,3 +1,5 @@
+import { copyTextToClipboard } from "./clipboard.js";
+import { shareStreetName } from "./share-street-name.js";
 import { renderDailyCardReward } from "./public/js/collect-card-art.js";
 
 function escapeHtml(value) {
@@ -29,6 +31,7 @@ export function saveDailyMetaToStorageRuntime(dailyTargetData, getDailyMetaStora
         JSON.stringify({
           date: dailyTargetData.date,
           streetName: dailyTargetData.streetName || "",
+          displayStreetName: dailyTargetData.displayStreetName || "",
           arrondissement: dailyTargetData.arrondissement || "",
           quartier: dailyTargetData.quartier || "",
           dailyImageUrl: dailyTargetData.dailyImageUrl || "",
@@ -108,9 +111,12 @@ export function restoreDailyMetaFromStorageRuntime(dailyDate, dailyTargetData, g
       return null;
     }
 
+    const sameTarget = dailyTargetData?.date === dailyDate && dailyTargetData.streetName === parsed.streetName;
+    const current = sameTarget ? dailyTargetData : null;
     return {
-      ...(dailyTargetData || {}),
+      ...current,
       date: dailyDate,
+      displayStreetName: current?.displayStreetName || parsed.displayStreetName || "",
       streetName: parsed.streetName,
       arrondissement: parsed.arrondissement || dailyTargetData?.arrondissement || "",
       quartier: parsed.quartier || dailyTargetData?.quartier || "",
@@ -287,7 +293,7 @@ export function renderDailyGuessHistoryRuntime({
         html += `<td>${index + 1}</td>`;
         html += `<td><button type="button" class="map-review-button" data-review-guess="${index}"></button></td>`;
         html += `<td class="${distanceClass}">${distanceLabel}</td>`;
-        html += `<td class="daily-arrow">${guess.arrow || ""}</td>`;
+        html += `<td class="daily-arrow">${escapeHtml(guess.arrow)}</td>`;
         html += "</tr>";
       });
 
@@ -403,7 +409,7 @@ export function updateDailyUIRuntime({
   const remaining = 7 - attempts;
 
   if (isDailyMode) {
-    const targetPanelTitle = document.getElementById("target-panel-title");
+    const targetPanelTitle = document.getElementById("target-panel-title-text") || document.getElementById("target-panel-title");
     if (targetPanelTitle) {
       if (userStatus.success) {
         targetPanelTitle.textContent = "🎉 Défi réussi !";
@@ -411,13 +417,14 @@ export function updateDailyUIRuntime({
         targetPanelTitle.textContent =
           remaining <= 0
             ? "❌ Défi échoué"
-            : `🎯 Défi quotidien — ${remaining} essai${remaining > 1 ? "s" : ""} restant${remaining > 1 ? "s" : ""}`;
+            : "🎯 Défi quotidien";
       }
     }
   }
 
   const triesCounter = document.getElementById("daily-tries-counter");
   if (triesCounter) {
+    triesCounter.classList.toggle("hidden", !isDailyMode);
     if (isDailyMode) {
       triesCounter.style.display = "flex";
       triesCounter.innerHTML = `<span>🎯</span> ${attempts} / 7 essais`;
@@ -425,6 +432,16 @@ export function updateDailyUIRuntime({
       triesCounter.style.display = "none";
     }
   }
+}
+
+export function dailyShareName(target) {
+  return shareStreetName(target.streetName, target.displayStreetName, target.quartier) || "Rue inconnue";
+}
+
+function bestDistance(guesses, target) {
+  const best = target?.userStatus?.best_distance_meters;
+  if (Number.isFinite(best)) return best;
+  return guesses.length ? Math.min(...guesses.map((guess) => guess.distance)) : null;
 }
 
 export function handleDailyShareTextRuntime({
@@ -441,11 +458,8 @@ export function handleDailyShareTextRuntime({
 
   const scoreLabel = result.success ? result.attempts : "X";
   const dateLabel = getDailyShareDateLabel(dailyTargetData?.date);
-  const streetName = dailyTargetData.streetName || "Rue inconnue";
-  const minDistance =
-    dailyGuessHistory.length > 0
-      ? Math.min(...dailyGuessHistory.map((guess) => guess.distance))
-      : null;
+  const streetName = dailyShareName(dailyTargetData);
+  const minDistance = bestDistance(dailyGuessHistory, dailyTargetData);
 
   let text = `🗺️ Parici Daily — ${dateLabel}\n📍 Rue: ${streetName}\n${result.success ? "✅" : "❌"} Résultat: ${scoreLabel}/7\n\n`;
 
@@ -465,7 +479,7 @@ export function handleDailyShareTextRuntime({
       text += `${tile} ${formatDailyDistanceForShare(guess.distance)}\n`;
     });
   } else {
-    text += "Aucun essai enregistré.\n";
+    text += "Détail des essais indisponible.\n";
   }
 
   if (result.success) {
@@ -476,27 +490,10 @@ export function handleDailyShareTextRuntime({
 
   text += "Essaie de faire mieux sur parici-ajm.pages.dev";
 
-  if (navigator.clipboard && window.isSecureContext) {
-    navigator.clipboard
-      .writeText(text)
-      .then(() => {
-        showMessage("Texte copié !", "success");
-      })
-      .catch(() => showMessage("Erreur lors de la copie", "error"));
-    return;
-  }
-
-  try {
-    const textarea = document.createElement("textarea");
-    textarea.value = text;
-    document.body.appendChild(textarea);
-    textarea.select();
-    document.execCommand("copy");
-    document.body.removeChild(textarea);
-    showMessage("Texte copié !", "success");
-  } catch (error) {
-    showMessage("Impossible de copier", "error");
-  }
+  return copyTextToClipboard(text).then((copied) => {
+    if (copied) showMessage("Texte copié !", "success");
+    else showMessage("Impossible de copier le texte.", "error");
+  });
 }
 
 export async function handleDailyShareImageRuntime(options) {
@@ -509,6 +506,7 @@ export function updateDailyResultPanelRuntime({
   dailyGuessHistory,
   dailyTargetData,
   isDailyGameOver,
+  normalizeName = (name) => name,
   setDailyGuessHistory,
   getTodayDailyStorageDate,
   getDailyGuessesStorageKey,
@@ -544,38 +542,26 @@ export function updateDailyResultPanelRuntime({
     panel.classList.remove("daily-result-panel--inline");
   }
 
-  if (isSessionRunning && !isDailyGameOver) {
+  const hide = () => {
     panel.classList.add("hidden");
     panel.style.display = "none";
     content.innerHTML = "";
-    return;
+  };
+  if (isSessionRunning && !isDailyGameOver) {
+    return hide();
   }
 
-  let guesses = Array.isArray(dailyGuessHistory) ? dailyGuessHistory.slice() : [];
+  let guesses = Array.isArray(dailyGuessHistory) ? dailyGuessHistory : [];
   const dailyDate = dailyTargetData?.date || getTodayDailyStorageDate();
 
   if (guesses.length === 0 && !isDailyGameOver && dailyDate) {
-    const stored = localStorage.getItem(getDailyGuessesStorageKey(dailyDate));
-    if (stored) {
-      try {
-        guesses = JSON.parse(stored);
-      } catch (error) {
-        guesses = [];
-      }
-    }
-  }
-
-  if (!Array.isArray(guesses)) {
-    guesses = [];
+    guesses = restoreDailyGuessesFromStorageRuntime(dailyDate, getDailyGuessesStorageKey);
   }
 
   const status = dailyTargetData?.userStatus;
   const serverFinished = status?.success || Number(status?.attempts_count) >= 7;
   if (guesses.length === 0 && !serverFinished) {
-    panel.classList.add("hidden");
-    panel.style.display = "none";
-    content.innerHTML = "";
-    return;
+    return hide();
   }
 
   const normalizedGuesses = guesses.slice(0, 7).map((guess) => ({ ...guess }));
@@ -586,10 +572,7 @@ export function updateDailyResultPanelRuntime({
   const isFinished = isSuccess || guesses.length >= 7 || isDailyGameOver || serverFinished;
 
   if (!isFinished) {
-    panel.classList.add("hidden");
-    panel.style.display = "none";
-    content.innerHTML = "";
-    return;
+    return hide();
   }
 
   const result = {
@@ -600,7 +583,7 @@ export function updateDailyResultPanelRuntime({
   let html = "";
   if (isSuccess) {
     const attempts = result.attempts;
-    html += `<div class="daily-result daily-result--success">🎉 Bravo, vous avez trouvé la rue en ${attempts} essai${attempts > 1 ? "s" : ""} !</div>`;
+    html += `<div class="approved-result-status">Réussi · ${attempts}/7 essais</div>`;
   } else {
     const minDistance = guesses.length ? Math.min(...guesses.map((guess) => guess.distance)) : Number(status?.best_distance_meters);
     const minDistanceLabel =
@@ -614,43 +597,34 @@ export function updateDailyResultPanelRuntime({
   if (isSuccess) html += renderDailyCardReward(dailyTargetData?.collectCardCopy || dailyTargetData?.userStatus?.collectCardCopy);
 
   html += '<div class="daily-share-buttons">';
-  html += '<button id="daily-share-text" class="btn-secondary daily-share-btn">📋 Copier le texte</button>';
-  html += '<button id="daily-share-image" class="btn-primary daily-share-btn">📸 Partager l\'image</button>';
+  const ui = globalThis.CaminoResultUI;
+  html += `<button type="button" id="daily-share-text" class="btn-secondary daily-share-btn">${ui?.copyIcon || "Copier le texte"}</button>`;
+  html += `<button type="button" id="daily-share-image" class="btn-primary daily-share-btn">${ui?.imageIcon || "Partager l’image"}</button>`;
   html += "</div>";
-  html += '<p class="daily-share-hint">L\'image est plus impactante sur les réseaux !</p>';
+  html += '<a class="btn-secondary approved-continue-collect" href="/collect.html?play=1">Continuer dans Collect</a>';
 
   content.innerHTML = html;
   panel.classList.remove("hidden");
   panel.style.display = "block";
 
-  const shareTextBtn = document.getElementById("daily-share-text");
-  const shareImageBtn = document.getElementById("daily-share-image");
-
-  if (shareTextBtn) {
-    shareTextBtn.onclick = async () => {
-      shareTextBtn.disabled = true;
-      const contextReady = await ensureDailyShareContext(dailyDate, guesses);
-      shareTextBtn.disabled = false;
-      if (!contextReady) {
-        showMessage("Impossible de préparer le partage du Daily.", "error");
-        return;
+  function bindShare(id, share) {
+    const button = document.getElementById(id);
+    if (!button) return;
+    button.onclick = async () => {
+      button.disabled = true;
+      try {
+        if (await ensureDailyShareContext(dailyDate)) {
+          await share(result);
+          return;
+        }
+      } finally {
+        button.disabled = false;
       }
-      handleDailyShareText(result);
+      showMessage("Impossible de préparer le partage du Daily.", "error");
     };
   }
-
-  if (shareImageBtn) {
-    shareImageBtn.onclick = async () => {
-      shareImageBtn.disabled = true;
-      const contextReady = await ensureDailyShareContext(dailyDate, guesses);
-      shareImageBtn.disabled = false;
-      if (!contextReady) {
-        showMessage("Impossible de préparer le partage du Daily.", "error");
-        return;
-      }
-      handleDailyShareImage(result);
-    };
-  }
+  bindShare("daily-share-text", handleDailyShareText);
+  bindShare("daily-share-image", handleDailyShareImage);
 }
 
 export function fitTargetStreetTextRuntime(targetStreetElementId = "target-street") {

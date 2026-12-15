@@ -110,7 +110,7 @@ test("friends can compose a multi-card exchange with quantities", async ({
   await receive.locator('[data-pick-card="2"]').fill("1");
   await receive.locator('[data-pick-card="2"]').dispatchEvent("change");
   await expect(dialog.locator("#social-composer-summary")).toContainText(
-    "3 proposés",
+    "Je donne : 3",
   );
   await expect(dialog.locator("#social-composer-summary")).toContainText(
     "Rue Cler",

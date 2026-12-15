@@ -26,7 +26,12 @@ function filters(s, query) {
     search.length > 100
   )
     throw s.fail("Filtres invalides");
-  return { page, cardId, search };
+  return {
+    page,
+    cardId,
+    search,
+    partnerId: query.partnerId ? s.id(query.partnerId) : null,
+  };
 }
 
 async function duplicates(pool, user, query = {}) {
@@ -54,17 +59,19 @@ async function duplicates(pool, user, query = {}) {
 
 async function opportunities(pool, user, query = {}) {
   const s = require("./service"),
-    { page, cardId } = filters(s, query);
+    { page, cardId, partnerId } = filters(s, query);
+  if (!(await duplicates(pool, user, { cardId, page: 1 })).total)
+    return { opportunities: [], page, hasMore: false };
   const rows = (
     await pool.query(
       `WITH relationships AS (
     SELECT u.*,me.collect_visibility AS my_visibility,me.collect_exchange_policy AS my_policy,
       EXISTS(SELECT 1 FROM collect_friendships f WHERE f.low_id=LEAST($1::int,u.id)
         AND f.high_id=GREATEST($1::int,u.id) AND f.state='accepted') AS friend
-    FROM users u CROSS JOIN users me WHERE me.id=$1 AND u.id<>$1
+    FROM users u CROSS JOIN users me WHERE me.id=$1 AND u.id<>$1 AND ($4::int IS NULL OR u.id=$4)
       AND NOT EXISTS(SELECT 1 FROM collect_blocks b WHERE (b.user_id=$1 AND b.blocked_id=u.id) OR(b.user_id=u.id AND b.blocked_id=$1))
   ), partners AS (
-    SELECT id,username FROM relationships WHERE
+    SELECT id,username FROM relationships WHERE ($4::int IS NULL OR friend) AND
       (collect_visibility='public' OR(collect_visibility='friends' AND friend))
       AND(my_visibility='public' OR(my_visibility='friends' AND friend))
       AND(collect_exchange_policy='everyone' OR(collect_exchange_policy='friends' AND friend))
@@ -104,7 +111,7 @@ async function opportunities(pool, user, query = {}) {
       OR(o.receiver_id=$1 AND o.maker_id=p.id AND o.requested_ids @> ARRAY[g.copy_id::bigint] AND o.offered_ids @> ARRAY[r.copy_id::bigint])))
   ORDER BY COALESCE(a.targeted,FALSE) DESC,(a.owned+1)::float/a.total DESC NULLS LAST,p.username,r.name,g.name,p.id,r.id,g.id
   LIMIT 21 OFFSET $3`,
-      [user, cardId, (page - 1) * 20],
+      [user, cardId, (page - 1) * 20, partnerId],
     )
   ).rows;
   return {

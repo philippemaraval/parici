@@ -793,6 +793,18 @@ module.exports = function registerCollect({
       }
     return result;
   }
+app.get('/api/collect/albums/:slug/cards/page', authenticateToken, asyncHandler(async(req,res)=>{
+    if(!/^[a-z0-9-]{1,100}$/.test(req.params.slug))return res.status(400).json({error:'Album invalide'});
+    const album=(await db.pool.query('SELECT id FROM albums WHERE slug=$1 AND active',[req.params.slug])).rows[0];
+    if(!album)return res.status(404).json({error:'Album introuvable'});
+    const {parseCollectionFilters,collectionPage}=require('./domains/collect/collection-page');
+    return res.json(await collectionPage(db,req.user.id,parseCollectionFilters(req.query),{albumSlug:req.params.slug}));
+}));
+app.get('/api/collect/personal-albums/:albumId/cards/page', authenticateToken, asyncHandler(async(req,res)=>{
+    const album=await personalAlbums.ownedAlbum(db.pool,req.user.id,req.params.albumId);
+    const {parseCollectionFilters,collectionPage}=require('./domains/collect/collection-page');
+    return res.json(await collectionPage(db,req.user.id,parseCollectionFilters(req.query),{personalAlbumId:album.id}));
+}));
   app.get(
     "/api/collect/albums/:slug/cards",
     authenticateToken,

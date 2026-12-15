@@ -103,6 +103,7 @@ function placementAttemptLimit(family, limit, name = "") {
     : attempts;
 }
 module.exports = {
+  warmGameHints: catalogLocations,
   attemptsForRarity,
   placementAttemptLimit,
   guessFeedback,

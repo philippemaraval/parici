@@ -68,6 +68,14 @@ export function initSiteMenu() {
   drawer.innerHTML = `<div class="site-drawer-layout"><header class="site-drawer-heading"><a href="/">Parici</a><button type="button" class="site-icon-button" data-close-drawer aria-label="Fermer le menu">${icon("close")}</button></header><nav class="site-drawer-links" aria-label="Menu Parici"><a href="/?view=profile#profile">${icon("profile")}<span>Profil</span></a><button type="button" data-drawer-page="settings">${icon("settings")}<span>Réglages</span></button><a href="/regles.html">${icon("rules")}<span>Règles du jeu</span></a><a href="/versions.html">${icon("history")}<span>Historique des versions</span></a><a href="/remarques.html">${icon("idea")}<span>Remarques et idées</span></a><button type="button" data-drawer-page="contact">${icon("contact")}<span>Contact</span></button></nav><section id="site-drawer-content" hidden></section><a class="site-privacy-link" href="/confidentialite.html">Confidentialité et données</a><a class="site-sister-link" href="https://camino-ajm.pages.dev/" target="_blank" rel="noopener noreferrer" aria-label="Découvrir Camino à Marseille (nouvel onglet)"><span>Découvrir Camino à Marseille</span><span aria-hidden="true">↗</span></a></div>`;
   document.body.append(drawer);
   const content = drawer.querySelector("#site-drawer-content");
+  // Record the exact game screen before visiting the standalone remarks page.
+  document.addEventListener("click", (event) => {
+    const link = event.target.closest('a[href*="remarques.html"]');
+    if (!link) return;
+    const origin = location.pathname + location.search + location.hash;
+    sessionStorage.setItem("camino_remarks_return", origin);
+    link.href = "/remarques.html?from=" + encodeURIComponent(origin);
+  }, { capture: true });
   const popup = document.createElement("section");
   popup.id = "site-notifications";
   popup.className = "site-notification-panel";
@@ -78,6 +86,7 @@ export function initSiteMenu() {
   document.body.append(popup);
   const list = popup.querySelector("#site-notification-list"),
     count = document.getElementById("site-notification-count");
+  let notificationsExpanded = false;
   let currentInbox = null,
     ownerToken = "",
     pending = null,
@@ -85,6 +94,8 @@ export function initSiteMenu() {
     drawerPage = null,
     drawerClosing = false,
     drawerCloseGeneration = 0,
+    drawerGesture = null,
+    suppressDrawerClickUntil = 0,
     settingsState = null;
   const params = new URLSearchParams(location.search);
 
@@ -99,28 +110,48 @@ export function initSiteMenu() {
         : "Notifications",
     );
   }
-  function notificationDate(value) {
+  function notificationAge(value) {
     const date = new Date(value);
-    if (!value || !Number.isFinite(date.getTime())) return "";
-    return `<time datetime="${date.toISOString()}">${escapeHtml(date.toLocaleString("fr-FR", {timeZone:"Europe/Paris",day:"2-digit",month:"2-digit",year:"numeric",hour:"2-digit",minute:"2-digit"}))}</time>`;
+    if (!value || !Number.isFinite(date.getTime())) return Infinity;
+    // Calendar days in Paris, including midnight and clock changes.
+    const formatter = new Intl.DateTimeFormat("en", {timeZone:"Europe/Paris",year:"numeric",month:"2-digit",day:"2-digit"});
+    const day = date => {
+      const parts = Object.fromEntries(formatter.formatToParts(date).map(part => [part.type, part.value]));
+      return Date.UTC(Number(parts.year), Number(parts.month) - 1, Number(parts.day));
+    };
+    return Math.max(0, Math.round((day(new Date()) - day(date)) / 86400000));
+  }
+  function notificationDate(value) {
+    const date = new Date(value), age = notificationAge(value);
+    if (!Number.isFinite(age)) return "";
+    const label = age === 0 ? "Aujourd’hui" : age <= 4 ? `Il y a ${age} jour${age > 1 ? "s" : ""}` :
+      date.toLocaleString("fr-FR", {timeZone:"Europe/Paris",day:"2-digit",month:"2-digit",year:"numeric",hour:"2-digit",minute:"2-digit"});
+    return `<time datetime="${date.toISOString()}">${escapeHtml(label)}</time>`;
   }
   function displayInbox() {
+    const items = (currentInbox?.items || []).filter(item => notificationsExpanded || notificationAge(item.createdAt) <= 7);
+    const older = (currentInbox?.items || []).some(item => notificationAge(item.createdAt) > 7);
     list.innerHTML = !token()
       ? '<p class="site-inbox-empty">Connecte-toi pour retrouver tes notifications.</p><a class="site-inbox-login" href="/?view=profile#profile">Ouvrir mon profil</a>'
-      : currentInbox?.items.length
-        ? currentInbox.items
-            .map(
-              (item) =>
-                `<a class="site-inbox-item ${item.unread ? "is-unread" : ""}" href="${escapeHtml(item.url)}" data-notification-key="${escapeHtml(item.key)}"><span class="site-inbox-icon site-inbox-icon--${item.kind}">${icon(item.kind === "friend" ? "profile" : "bell")}</span><span><strong>${escapeHtml(item.title)}</strong><small>${escapeHtml(item.detail)}</small>${notificationDate(item.createdAt)}</span></a>`,
-            )
-            .join("")
+      : items.length
+        ? items.map(item =>
+            `<a class="site-inbox-item ${item.unread ? "is-unread" : ""}" href="${escapeHtml(item.url)}" data-notification-key="${escapeHtml(item.key)}"><span class="site-inbox-icon site-inbox-icon--${item.kind}">${icon(item.kind === "friend" ? "profile" : "bell")}</span><span><strong>${escapeHtml(item.title)}</strong><small>${escapeHtml(item.detail)}</small>${notificationDate(item.createdAt)}</span></a>`).join("")
         : `<p class="site-inbox-empty">${currentInbox ? "Tu es à jour." : "Chargement des notifications…"}</p>`;
+    if (token() && older && !notificationsExpanded) {
+      const more = document.createElement("button");
+      more.type = "button";
+      more.className = "btn-secondary site-inbox-more";
+      more.textContent = "Afficher plus";
+      more.setAttribute("aria-controls", "site-notification-list");
+      more.onclick = event => {event.stopPropagation(); notificationsExpanded = true; displayInbox(); list.querySelector('[data-notification-key]')?.focus({preventScroll:true});};
+      list.append(more);
+    }
   }
   function positionPopup() {
     const bounds = bell.getBoundingClientRect();
-    popup.style.top = `${Math.max(8, bounds.top)}px`;
+    popup.style.top = `${bounds.bottom + 8}px`;
     popup.style.right = `${Math.max(8, innerWidth - bounds.right)}px`;
-    popup.style.maxHeight = `${Math.max(120, innerHeight - Math.max(8, bounds.top) - 16)}px`;
+    popup.style.maxHeight = `${Math.max(120, innerHeight - bounds.bottom - 24)}px`;
   }
   function closeNotifications(returnFocus = true) {
     popup.hidden = true;
@@ -193,6 +224,7 @@ export function initSiteMenu() {
     return pending;
   }
   async function openNotifications() {
+    notificationsExpanded = false;
     if (token() !== ownerToken) {
       ownerToken = token();
       currentInbox = null;
@@ -212,6 +244,7 @@ export function initSiteMenu() {
   }
   function closeDrawer() {
     if (!drawer.open || drawerClosing) return;
+    stopDrawerTracking();
     drawerClosing = true;
     const generation = ++drawerCloseGeneration;
     drawer.classList.add("is-closing");
@@ -227,6 +260,7 @@ export function initSiteMenu() {
       drawerCloseGeneration++;
       drawerClosing = false;
       drawer.classList.remove("is-closing");
+      drawer.style.setProperty("--site-drawer-drag-x", "0px");
     }
     drawerPage = page;
     closeNotifications(false);
@@ -239,7 +273,7 @@ export function initSiteMenu() {
     menuButton.setAttribute("aria-expanded", "true");
     if (page === "settings") void settingsView();
     if (page === "contact") {
-      content.innerHTML = `<button class="site-drawer-back" type="button">← Menu</button><h2>Contact</h2><p>Une question à propos de Parici ?</p><a class="site-contact-address" href="mailto:camino.sunmedia@gmail.com">camino.sunmedia@gmail.com</a><p>Pour une idée, utilise <a href="/remarques.html">Remarques et idées</a>.</p>${token() ? '<form id="site-report-form"><h3>Signaler un problème</h3><label>Jeu<select name="domain"><option value="camino">Parici</option><option value="daily">Daily</option><option value="collect">Collect</option><option value="explorer">Explorer</option><option value="technical">Technique</option></select></label><label>Catégorie<select name="category"><option value="bug">Bug</option><option value="image">Image</option><option value="description">Description</option><option value="question">Question</option><option value="geography">Lieu</option><option value="other">Autre</option></select></label><label>Rue, carte ou date concernée<input name="entity_key" maxlength="200"></label><label>Que se passe-t-il ?<textarea name="detail" required minlength="10" maxlength="2000" rows="4"></textarea></label><button type="submit" class="site-settings-save">Envoyer le signalement</button><p role="status" id="site-report-feedback"></p></form>' : '<p>Connecte-toi pour envoyer un signalement depuis ce menu.</p>'}`;
+      content.innerHTML = `<button class="site-drawer-back" type="button">← Menu</button><h2>Contact</h2><p>Une question à propos de Parici ?</p><a class="site-contact-address" href="mailto:camino.sunmedia@gmail.com">camino.sunmedia@gmail.com</a><p>Pour une idée, utilise <a href="/remarques.html">Remarques et idées</a>.</p>${token() ? '<form id="site-report-form"><h3>Signaler un problème</h3><p>Ce formulaire enregistre ton signalement directement dans Parici.</p><label>Jeu<select name="domain"><option value="camino">Parici</option><option value="daily">Daily</option><option value="collect">Collect</option><option value="explorer">Explorer</option><option value="technical">Technique</option></select></label><label>Catégorie<select name="category"><option value="bug">Bug</option><option value="image">Image</option><option value="description">Description</option><option value="question">Question</option><option value="geography">Lieu</option><option value="other">Autre</option></select></label><label>Rue, carte ou date concernée<input name="entity_key" maxlength="200"></label><label>Que se passe-t-il ?<textarea name="detail" required minlength="10" maxlength="2000" rows="4"></textarea></label><button type="submit" class="site-settings-save">Envoyer le signalement</button><p role="status" id="site-report-feedback"></p></form>' : '<p>Connecte-toi pour envoyer un signalement depuis ce menu.</p>'}`;
       const reportForm=content.querySelector('#site-report-form');
       if(reportForm)reportForm.onsubmit=async event=>{event.preventDefault();const button=reportForm.querySelector('button');button.disabled=true;try{await send('/api/site/reports',Object.fromEntries(new FormData(reportForm)));reportForm.reset();content.querySelector('#site-report-feedback').textContent='Signalement enregistré. Merci !';}catch(error){content.querySelector('#site-report-feedback').textContent=error.message;}finally{button.disabled=false;}};
     }
@@ -406,10 +440,84 @@ export function initSiteMenu() {
     closeDrawer();
   });
   drawer.addEventListener("close", () => {
+    stopDrawerTracking();
+    drawer.classList.remove("is-dragging", "is-tracking");
+    drawer.style.removeProperty("--site-drawer-drag-x");
     document.documentElement.classList.remove("site-overlay-open");
     menuButton.setAttribute("aria-expanded", "false");
     if (popup.hidden) menuButton.focus({ preventScroll: true });
   });
+  function stopDrawerTracking() {
+    const gesture = drawerGesture;
+    drawerGesture = null;
+    drawer.classList.remove("is-tracking");
+    if (gesture && drawer.hasPointerCapture(gesture.id))
+      drawer.releasePointerCapture(gesture.id);
+    return gesture;
+  }
+  function cancelDrawerGesture() {
+    const gesture = stopDrawerTracking();
+    if (!gesture?.dragging) return;
+    suppressDrawerClickUntil = performance.now() + 500;
+    drawer.style.setProperty("--site-drawer-drag-x", "0px");
+  }
+  drawer.addEventListener("pointerdown", (event) => {
+    suppressDrawerClickUntil = 0;
+    if (!event.isPrimary) {
+      cancelDrawerGesture();
+      return;
+    }
+    if (
+      !drawer.open || drawerClosing ||
+      !["touch", "pen"].includes(event.pointerType) ||
+      event.target.closest("input,textarea,select,[contenteditable],[role=slider]")
+    ) return;
+    const bounds = drawer.getBoundingClientRect();
+    if (event.clientX < bounds.left || event.clientX > bounds.right) return;
+    drawerGesture = {
+      id: event.pointerId, x: event.clientX, y: event.clientY,
+      width: drawer.offsetWidth, dragging: false, distance: 0,
+      offset: new DOMMatrixReadOnly(getComputedStyle(drawer).transform).m41,
+    };
+  });
+  drawer.addEventListener("pointermove", (event) => {
+    const gesture = drawerGesture;
+    if (!gesture || event.pointerId !== gesture.id) return;
+    const dx = event.clientX - gesture.x, dy = event.clientY - gesture.y;
+    if (!gesture.dragging) {
+      if (Math.abs(dy) > 10 || dx < -10) {
+        cancelDrawerGesture();
+        return;
+      }
+      if (dx < 10 || dx < Math.abs(dy) * 1.25) return;
+      gesture.dragging = true;
+      drawer.classList.add("is-dragging", "is-tracking");
+      drawer.setPointerCapture(gesture.id);
+    }
+    event.preventDefault();
+    gesture.distance = Math.max(0, Math.min(gesture.width, gesture.offset + dx));
+    drawer.style.setProperty("--site-drawer-drag-x", `${gesture.distance}px`);
+  });
+  drawer.addEventListener("pointerup", (event) => {
+    if (event.pointerId !== drawerGesture?.id) return;
+    const gesture = stopDrawerTracking();
+    if (!gesture.dragging) return;
+    suppressDrawerClickUntil = performance.now() + 500;
+    if (gesture.distance >= Math.min(96, gesture.width * 0.25)) closeDrawer();
+    else drawer.style.setProperty("--site-drawer-drag-x", "0px");
+  });
+  drawer.addEventListener("pointercancel", cancelDrawerGesture);
+  drawer.addEventListener("lostpointercapture", (event) => {
+    // Transferring implicit capture from a link to the panel also bubbles here.
+    if (event.target === drawer && event.pointerId === drawerGesture?.id &&
+        !drawer.hasPointerCapture(event.pointerId)) cancelDrawerGesture();
+  });
+  drawer.addEventListener("click", (event) => {
+    if (event.detail && performance.now() < suppressDrawerClickUntil) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    }
+  }, true);
   menuButton.addEventListener("click", () => openDrawer());
   bell.addEventListener("click", () =>
     popup.hidden ? openNotifications() : closeNotifications(),

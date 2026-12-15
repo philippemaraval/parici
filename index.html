@@ -50,6 +50,9 @@
 <script defer src="/src/public/js/page-gestures.js?v=20261013"></script>
   <link rel="stylesheet" href="/src/public/css/site-experience.css">
   <script type="module" src="/src/public/js/site-experience.js"></script>
+<link rel="stylesheet" href="/src/public/css/approved-ui.css">
+<script defer src="/src/public/js/approved-ui.js"></script>
+<script defer src="/src/public/js/score-sync.js"></script>
 </head>
 
 <body>
@@ -68,7 +71,7 @@
               <a href="/" class="header-title-link">Parici</a>
               <span class="header-byline site-header__byline">un jeu Camino</span>
             </h1>
-            <p class="header-subtitle site-header__subtitle">Connaissez-vous vraiment votre ville ?</p>
+            <p class="header-subtitle site-header__subtitle">Connais-tu vraiment ta ville ?</p>
           </div>
 
           <div id="app-version" class="app-version-pill site-header__version" aria-label="Version du jeu">V0.5.0
@@ -91,12 +94,12 @@
         <section id="profile" class="panel user-panel">
           <details id="user-panel-details">
             <summary class="panel-title">Profil <span id="login-hint"
-                class="login-hint">Connectez-vous pour retrouver votre progression</span><span id="user-sticker"
+                class="login-hint">Retrouve ta progression</span><span id="user-sticker"
                 class="user-sticker"></span></summary>
             <div class="profile-page-content">
               <div class="profile-page-heading">
                 <p>Compte joueur</p>
-                <h2>Votre profil</h2>
+                <h2>Ton profil</h2>
               </div>
 
               <div class="info-block">
@@ -115,9 +118,9 @@
                 </div>
                 <label class="sr-only" for="auth-recovery-email">Mail de récupération</label>
                 <input id="auth-recovery-email" type="email" autocomplete="email"
-                  placeholder="Mail de récupération (requis à l’inscription)">
-                <p class="recovery-email-privacy">
-                  Utilisé uniquement pour récupérer votre compte.
+                  placeholder="Mail de récupération" aria-describedby="auth-email-help">
+                <p id="auth-email-help" class="recovery-email-privacy">Requis pour créer un compte, facultatif pour te connecter.<br>
+                  Utilisé uniquement pour récupérer ton compte.
                   <a href="/confidentialite.html">En savoir plus</a>
                 </p>
                 <div id="auth-feedback" class="auth-feedback" role="status" aria-live="polite"></div>
@@ -149,34 +152,31 @@
 
         <main class="mobile-home" aria-labelledby="mobile-home-title">
           <div class="mobile-home__intro">
-            <h2 id="mobile-home-title">Vous connaissez Paris ?</h2>
+            <h2 id="mobile-home-title">Tu connais Paris ?</h2>
             <p>Une ville, trois façons de jouer.</p>
           </div>
           <div class="mobile-home__modes">
             <a class="mobile-mode-card mobile-mode-card--camino" href="/?view=camino">
               <span class="mobile-mode-card__icon" aria-hidden="true"><img src="/src/public/icons/home-route.svg" alt="" width="34" height="34"></span>
               <span>
-                <span class="experience-mode-label">À votre rythme ou contre la montre</span>
-                <strong>Parici</strong>
-                <small>Rues, quartiers, monuments, transports… À vous de les retrouver.</small>
+                <strong>Partie libre</strong>
+                <span class="experience-mode-label"><span>À ton rythme ou</span> <span>contre la montre</span></span>
               </span>
               <span class="mobile-mode-card__arrow" aria-hidden="true">›</span>
             </a>
             <a class="mobile-mode-card mobile-mode-card--daily" href="/?view=daily">
               <span class="mobile-mode-card__icon" aria-hidden="true"><img src="/src/public/icons/calendar.svg" alt="" width="34" height="34"></span>
               <span>
-                <span class="experience-mode-label">Le rendez-vous du jour</span>
                 <strong>Daily</strong>
-                <small>Une rue par jour. Sept essais. À vous de jouer.</small>
+                <span class="experience-mode-label"><span>Le rendez-vous</span> <span>du jour</span></span>
               </span>
               <span class="mobile-mode-card__arrow" aria-hidden="true">›</span>
             </a>
             <a class="mobile-mode-card mobile-mode-card--collect" href="/collect.html">
               <span class="mobile-mode-card__icon" aria-hidden="true"><img src="/src/public/icons/home-card.svg" alt="" width="34" height="34"></span>
               <span>
-                <span class="experience-mode-label">Votre collection de Paris</span>
                 <strong>Collect</strong>
-                <small>Retrouve un lieu. Gagne sa carte. Collectionne Paris.</small>
+                <span class="experience-mode-label"><span>Ta collection</span> <span>de Paris</span></span>
               </span>
               <span class="mobile-mode-card__arrow" aria-hidden="true">›</span>
             </a>
@@ -185,11 +185,11 @@
 
         <section class="mobile-mode-intro mobile-mode-intro--camino site-mode-intro">
           <p>Mode de jeu</p>
-          <h2>Parici</h2>
-          <span>Vous connaissez le quartier ?</span>
+          <h2>Partie libre</h2>
+          <span>Tu connais le quartier ?</span>
           <div class="site-mode-intro__details">
-            <strong>Choisissez un terrain de jeu. Retrouvez les lieux sur la carte.</strong>
-            <span>Jouez à votre rythme ou défiez vos amis sur la même partie.</span>
+            <strong>Choisis un terrain de jeu. Retrouve les lieux sur la carte.</strong>
+            <span>Joue à ton rythme ou défie tes amis sur la même partie.</span>
           </div>
         </section>
 
@@ -207,7 +207,7 @@
               <span class="daily-reminder-icon" aria-hidden="true"><svg class="camino-ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M5 16h14l-2-3V9a5 5 0 0 0-10 0v4ZM10 20h4M12 2v2"/></svg></span>
               <div class="daily-reminder-copy">
                 <span id="daily-reminder-title" class="sr-only">Rappel Daily</span>
-                <p id="daily-reminder-status" class="profile-notification-status" aria-live="polite">Connectez-vous pour gérer les rappels.</p>
+                <p id="daily-reminder-status" class="profile-notification-status" aria-live="polite">Connecte-toi pour gérer les rappels.</p>
               </div>
               <div class="profile-notification-actions">
                 <button type="button" id="daily-reminder-enable-btn" class="btn-secondary hidden" hidden>Activer</button>
@@ -218,7 +218,7 @@
           <span>La même rue pour tout le monde, chaque jour.</span>
           <div class="site-mode-intro__details">
             <strong>Sept essais pour trouver la rue du jour.</strong>
-            <span>Après chaque essai, la distance et la direction vous rapprochent du but.</span>
+            <span>Après chaque essai, la distance et la direction te rapprochent du but.</span>
           </div>
         </section>
 
@@ -228,7 +228,7 @@
             <span class="onboarding-emoji">🗺️</span>
             <div>
               <strong>Bienvenue sur Parici !</strong><br>
-              Choisissez votre zone, sélectionnez un mode de jeu, puis lancez <strong>Commencer la session</strong>.
+              Choisis un lieu et un mode dans <strong>Modifier</strong>, puis appuie sur <strong>Jouer</strong>.
               Objectif : trouver un maximum de rues, vite et juste.
             </div>
           </div>
@@ -239,7 +239,7 @@
         <div id="install-banner" class="install-banner hidden" role="region" aria-label="Installer Parici">
           <div class="install-banner-content">
             <strong>Installer Parici</strong><br>
-            Accès plus rapide depuis votre écran d’accueil.
+            Accès plus rapide depuis ton écran d’accueil.
           </div>
           <div class="install-banner-actions">
             <button id="install-banner-action" class="btn-primary install-banner-btn" type="button">
@@ -260,10 +260,10 @@
             </div>
             <button id="daily-mode-btn" class="btn-emphasis btn-emphasis--compact hidden">🏆 <span>Daily</span></button>
             <p id="daily-login-prompt" class="daily-login-prompt game-login-prompt hidden">
-              <a href="/?view=profile#profile">Connectez-vous</a> pour jouer au Daily.
+              <a href="/?view=profile#profile">Connecte-toi</a> pour lancer le Daily.
             </p>
           </div>
-          <p class="daily-mode-intro">Votre résultat rejoint le classement du jour.</p>
+          <p class="daily-mode-intro">Ton résultat rejoint le classement du jour.</p>
 
           <div class="info-block" id="mode-select-block">
             <label id="mode-select-label">Zone de jeu <span class="tooltip-icon"
@@ -315,7 +315,7 @@
               <button id="arrondissement-select-button" class="custom-select-button" type="button"
                 aria-labelledby="arrondissement-select-label" aria-haspopup="listbox" aria-expanded="false"
                 aria-controls="arrondissement-select-list">
-                <span class="custom-select-label">Choisissez un arrondissement</span>
+                <span class="custom-select-label">Choisis un arrondissement</span>
               </button>
               <ul id="arrondissement-select-list" class="custom-select-list" role="listbox" aria-labelledby="arrondissement-select-label"></ul>
             </div>
@@ -365,7 +365,7 @@
 
         <!-- Boutons de session (séparés pour rester visibles en mode mobile session) -->
         <div class="actions-row">
-          <button id="restart-btn" class="btn-primary" type="button">Commencer la session</button>
+          <button id="restart-btn" class="btn-primary" type="button">Jouer</button>
           <button id="skip-btn" class="btn-skip hidden" type="button">Passer</button>
           <button id="pause-btn" class="btn-secondary hidden" type="button">Pause</button>
         </div>
@@ -395,7 +395,7 @@
 
         <!-- Panneau performance : chronos + score -->
         <section class="panel stats-panel">
-          <div class="panel-title">Votre performance</div>
+          <div class="panel-title">Ta performance</div>
 
           <div class="stats-grid">
             <div class="stats-column stats-column--timers">
@@ -438,7 +438,7 @@
 
                   <div class="weighted-score-meta">
                     <small id="weighted-score-legend" class="weighted-score-legend">
-                      Le score s’affichera après votre première réponse.
+                      Le score s’affichera après ta première réponse.
                     </small>
 
                     <div class="weighted-score-help-wrapper">
@@ -502,7 +502,7 @@
   </div>
 
   <button id="install-sticky-btn" class="install-sticky-btn hidden" type="button">
-    Installer l’app
+    Installer Parici
   </button>
 
   <div id="install-ios-sheet" class="install-ios-sheet hidden" aria-hidden="true">
@@ -510,9 +510,9 @@
     <section class="install-ios-panel" role="dialog" aria-modal="true" aria-labelledby="install-ios-title">
       <h2 id="install-ios-title" class="install-ios-title">Ajouter Parici à l’écran d’accueil</h2>
       <ol class="install-ios-steps">
-        <li>Touchez <strong>Partager</strong> dans Safari.</li>
-        <li>Choisissez <strong>Sur l’écran d’accueil</strong>.</li>
-        <li>Validez avec <strong>Ajouter</strong>.</li>
+        <li>Touche <strong>Partager</strong> dans Safari.</li>
+        <li>Choisis <strong>Sur l’écran d’accueil</strong>.</li>
+        <li>Valide avec <strong>Ajouter</strong>.</li>
       </ol>
       <button id="install-ios-close" class="btn-secondary install-ios-close-btn" type="button">
         Fermer

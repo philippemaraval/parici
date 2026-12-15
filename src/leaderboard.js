@@ -1,3 +1,5 @@
+import { copyTextToClipboard } from "./clipboard.js";
+import { loadCurrentUserFromStorage } from "./auth.js";
 import { snapshotDailyLeaderboard, formatDailyLeaderboardResult } from "./daily-leaderboard-share.js";
 import { loadCanvasAvatar } from "./public/js/canvas-avatar.js";
 import { avatarMarkup } from "./public/js/camino-art.js";
@@ -362,6 +364,7 @@ function appendZoneLeaderboards(rootElement, boards) {
 
         const table = document.createElement("table");
         table.className = "leaderboard-table";
+        table.dataset.zone = zoneMode; table.dataset.game = gameType; table.dataset.arrondissement = sectionData.arrondissementName || ""; table.dataset.period = rootElement.dataset.period || "all";
         const thead = document.createElement("thead");
         const foundColumnLabel =
           zoneMode === "stations-metro"
@@ -492,7 +495,9 @@ function getWeeklyRankLabel(index) {
 }
 
 function getCurrentShareUsername() {
-  return String(document.querySelector(".user-sticker-name")?.textContent || "Anonyme").trim() || "Anonyme";
+  let username;
+  try { username = loadCurrentUserFromStorage()?.username; } catch { /* Storage may be unavailable. */ }
+  return String(username || document.querySelector(".user-sticker-name")?.textContent || "Anonyme").trim() || "Anonyme";
 }
 
 export function buildWeeklyLeaderboardShareText(weeklyPayload, username = getCurrentShareUsername()) {
@@ -732,8 +737,8 @@ function appendWeeklyDailyLeaderboard(rootElement, weeklyPayload) {
   copyButton.addEventListener("click", async () => {
     copyButton.disabled = true;
     try {
-      await copyWeeklyLeaderboardText(weeklyPayload);
-      status.textContent = "Texte copié !";
+      const copied = await copyTextToClipboard(buildWeeklyLeaderboardShareText(weeklyPayload));
+      status.textContent = copied ? "Texte copié !" : "Impossible de copier le texte.";
     } catch (error) {
       status.textContent = "Impossible de copier le texte.";
     } finally {
@@ -848,14 +853,16 @@ function appendDailyAverageLeaderboard(rootElement, averageRows) {
   rootElement.appendChild(details);
 }
 
+let leaderboardRequest = 0;
 export function loadAllLeaderboards() {
   const leaderboardRoot = document.getElementById("leaderboard");
   if (!leaderboardRoot) {
     return;
   }
+  const request = ++leaderboardRequest;
   const requestedView = new URLSearchParams(window.location.search).get("view");
-  const showDailyLeaderboards = requestedView !== "camino";
-  const showCaminoLeaderboards = requestedView !== "daily";
+  const showDailyLeaderboards = true;
+  const showCaminoLeaderboards = true;
 
   leaderboardRoot.innerHTML =
     '<div class="skeleton skeleton-line skeleton-line--50"></div><div class="skeleton skeleton-block"></div><div class="skeleton skeleton-block"></div>';
@@ -889,6 +896,7 @@ export function loadAllLeaderboards() {
       : Promise.resolve([]),
   ])
     .then(([allBoards, monthlyBoards, dailyRows, weeklyDaily, dailyPodiums, dailyAverages]) => {
+      if (request !== leaderboardRequest) return;
       dailyRows = snapshotDailyLeaderboard(dailyRows);
       const snapshot = {
         date: new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Paris", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date()),
@@ -985,6 +993,7 @@ export function loadAllLeaderboards() {
 
         const monthlyContent = document.createElement("div");
         monthlyContent.className = "leaderboard-zone-content";
+        monthlyContent.dataset.period = "month";monthlyDetails.dataset.period="month";
         if (hasMonthlyRows) {
           appendZoneLeaderboards(monthlyContent, monthlyBoards);
         } else {
@@ -1003,8 +1012,9 @@ export function loadAllLeaderboards() {
       return snapshot;
     })
     .catch((error) => {
+      if (request !== leaderboardRequest) return;
       console.warn("Leaderboard indisponible :", error.message);
-      leaderboardRoot.innerHTML = "<p>Classements momentanément indisponibles. Réessayez lorsque la connexion sera rétablie.</p>";
+      leaderboardRoot.innerHTML = "<p>Classements momentanément indisponibles. Réessaie lorsque la connexion sera rétablie.</p>";
     });
 }
 

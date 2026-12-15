@@ -378,7 +378,7 @@ dialog.site-menu-drawer {
   max-width: none; max-height: none; margin: 0; padding: max(22px, env(safe-area-inset-top)) max(22px, env(safe-area-inset-right)) max(22px, env(safe-area-inset-bottom)) 22px;
   box-sizing: border-box; border: 0; border-left: 1px solid #dbe2f0; border-radius: 22px 0 0 22px;
   background: #fffcf7; color: #14255b; box-shadow: -12px 0 50px #14255b24;
-  overflow-y: auto; overscroll-behavior: contain; font: 15px/1.5 "Nunito", system-ui, sans-serif;
+  overflow-y: auto; overscroll-behavior: contain; touch-action: pan-y; font: 15px/1.5 "Nunito", system-ui, sans-serif;
 }
 .site-drawer-layout { display: flex; flex-direction: column; min-height: 100%; }
 .site-menu-drawer .site-sister-link {
@@ -390,10 +390,12 @@ dialog.site-menu-drawer {
 dialog.site-menu-drawer::backdrop { background: #0c1d574d; }
 dialog.site-menu-drawer[open] { animation: site-drawer-enter .24s cubic-bezier(.2,.7,.2,1); }
 dialog.site-menu-drawer[open]::backdrop { animation: site-drawer-backdrop .24s ease-out; }
-dialog.site-menu-drawer[open].is-closing { animation: site-drawer-exit .24s cubic-bezier(.2,.7,.2,1) forwards; }
+dialog.site-menu-drawer[open].is-dragging { animation: none; transform: translateX(var(--site-drawer-drag-x, 0px)); transition: transform .18s ease-out; }
+dialog.site-menu-drawer[open].is-tracking { transition: none; user-select: none; }
+dialog.site-menu-drawer[open].is-closing { animation: site-drawer-exit .24s cubic-bezier(.2,.7,.2,1) forwards; transition: none; }
 dialog.site-menu-drawer[open].is-closing::backdrop { animation: site-drawer-backdrop-exit .24s ease-out forwards; }
 @keyframes site-drawer-enter { from { transform: translateX(100%); } to { transform: translateX(0); } }
-@keyframes site-drawer-exit { from { transform: translateX(0); } to { transform: translateX(100%); } }
+@keyframes site-drawer-exit { from { transform: translateX(var(--site-drawer-drag-x, 0px)); } to { transform: translateX(100%); } }
 @keyframes site-drawer-backdrop { from { background: transparent; } to { background: #0c1d574d; } }
 @keyframes site-drawer-backdrop-exit { from { background: #0c1d574d; } to { background: transparent; } }
 .site-menu-drawer .site-drawer-heading, .site-notification-panel > header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
@@ -458,7 +460,7 @@ dialog.site-menu-drawer[open].is-closing::backdrop { animation: site-drawer-back
 .site-notification-panel .site-notification-settings { width: 100%; margin: 8px 0 0; padding: 12px 6px 2px; border: 0; border-top: 1px solid #e2e7f1; border-radius: 0; background: transparent; color: #526693; font: 700 12px "Nunito", sans-serif; box-shadow: none; cursor: pointer; }
 .site-menu-drawer :focus-visible, .site-notification-panel :focus-visible, .site-menu-toggle:focus-visible { outline: 3px solid #647ebd; outline-offset: 3px; }
 @keyframes site-inbox-open { from { opacity: 0; transform: scale(.97); } to { opacity: 1; transform: scale(1); } }
-@media(prefers-reduced-motion: reduce) { .site-notification-panel, dialog.site-menu-drawer[open], dialog.site-menu-drawer[open]::backdrop, dialog.site-menu-drawer[open].is-closing, dialog.site-menu-drawer[open].is-closing::backdrop { animation: none; } .site-switch, .site-switch::after { transition: none; } }
+@media(prefers-reduced-motion: reduce) { .site-notification-panel, dialog.site-menu-drawer[open], dialog.site-menu-drawer[open]::backdrop, dialog.site-menu-drawer[open].is-closing, dialog.site-menu-drawer[open].is-closing::backdrop { animation: none; } .site-switch, .site-switch::after, dialog.site-menu-drawer[open].is-dragging { transition: none; } }
 
 /* Give the complete map timestamp and credits their own full-width rows. */
 .site-footer .site-footer__visitors,
