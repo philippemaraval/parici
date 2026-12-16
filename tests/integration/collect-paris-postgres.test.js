@@ -1174,6 +1174,8 @@ test(
             path: `/tmp/parici-collect-review/heritage-${family}-${width}.png`,
           });
           await dialog.locator(".collect-detail-close").click();
+          // Closing a card calls history.back() asynchronously.
+          await page.waitForFunction(() => !history.state?.caminoCardSheet);
         }
       }
       assert.equal(

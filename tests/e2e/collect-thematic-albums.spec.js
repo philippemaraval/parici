@@ -27,7 +27,14 @@ test("the 30 Paris thematic albums can be browsed, targeted and mapped on deskto
   const cards = [
     museum.cards.find((c) => c.family === "street"),
     museum.cards.find((c) => c.family === "monument"),
-  ].map((c, i) => ({ family: c.family, name: c.entity, owned: i === 0 }));
+  ].map((c, i) => ({
+    id: i + 1,
+    collection_number: i + 1,
+    family: c.family,
+    name: c.entity,
+    owned: i === 0,
+    copy_count: i === 0 ? 1 : 0,
+  }));
   let goal = null;
   const mapped = [];
   await page.route("**/api/collect/**", async (r) => {
@@ -55,19 +62,13 @@ test("the 30 Paris thematic albums can be browsed, targeted and mapped on deskto
           ),
         },
       });
+    if (path.endsWith(`/albums/${museum.slug}/cards/page`))
+      return r.fulfill({
+        json: { cards, page: 1, pageSize: 24, total: cards.length },
+      });
     if (path.endsWith(`/albums/${museum.slug}/cards`))
       return r.fulfill({ json: { cards } });
     if (path.includes("/map/")) {
-      await page.evaluate(() => {
-        if (window.thematicMapHook) return;
-        window.thematicMapHook = true;
-        const original = window.L.geoJSON;
-        window.L.geoJSON = (...args) => {
-          const layer = original(...args);
-          window.thematicMapLayer = layer;
-          return layer;
-        };
-      });
       const family = path.split("/").at(-1);
       mapped.push(family);
       const card = cards.find((c) => c.family === family);
@@ -130,6 +131,9 @@ test("the 30 Paris thematic albums can be browsed, targeted and mapped on deskto
   );
   const actions = page.locator("#collect-album-target-action");
   await featured.click();
+  await expect(page.locator("#approved-album-cards .collect-tile")).toHaveCount(
+    cards.length,
+  );
   for (const mode of ["revision", "errors"])
     await expect(actions.locator(`[data-review-mode="${mode}"]`)).toBeEnabled();
   await actions.locator("[data-target-album]").click();
@@ -138,6 +142,21 @@ test("the 30 Paris thematic albums can be browsed, targeted and mapped on deskto
   );
   await expect(page.locator("#collect-target-summary")).toContainText("20 %");
   expect(goal.slug).toBe(museum.slug);
+  // Map data can be prefetched before Leaflet is loaded.
+  await page.evaluate(async () => {
+    const L = await window.loadCollectMapRuntime();
+    const original = L.geoJSON;
+    L.geoJSON = (...args) => {
+      const layer = original(...args);
+      if (
+        args[0]?.features?.some(
+          (f) => f.properties?.collect_owned !== undefined,
+        )
+      )
+        window.thematicMapLayer = layer;
+      return layer;
+    };
+  });
   await actions.locator("[data-open-album-map]").click();
   await expect(page.locator("#collect-album-title")).toHaveText(museum.name);
   await expect(page.locator("#collect-album-map-note")).toContainText(
