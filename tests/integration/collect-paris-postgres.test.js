@@ -283,8 +283,13 @@ test(
         const {
           applyDailyGeographyRepairs,
         } = require("../../backend/domains/game-integrity/daily-geography");
-        const repairs =
-          require("../../data/daily_target_repairs_paris.json").slice(0, 4);
+        const repairs = require("../../data/daily_target_repairs_paris.json")
+          .slice(0, 5)
+          .map((repair, i) => ({
+            ...repair,
+            // Only untouched future dates may change. Exercise the historical guard too.
+            date: i === 4 ? "2000-01-01" : "2099-01-0" + (i + 1),
+          }));
         try {
           await client.query("BEGIN");
           await client.query(
@@ -308,8 +313,8 @@ test(
             "INSERT INTO admin_entity_revisions(domain,entity_key,actor,reason) VALUES('daily',$1,'local-editor','Édition manuelle protégée')",
             [repairs[3].date],
           );
-          await applyDailyGeographyRepairs(client);
-          await applyDailyGeographyRepairs(client);
+          await applyDailyGeographyRepairs(client, repairs);
+          await applyDailyGeographyRepairs(client, repairs);
           const rows = (
             await client.query(
               "SELECT date,street_name,image_url FROM daily_targets WHERE date=ANY($1::text[]) ORDER BY date",
@@ -712,6 +717,15 @@ test(
       ).status,
       404,
     );
+    const memberships = "/api/collect/cards/" + normal.id + "/albums";
+    const ownAlbums = await request(memberships, player);
+    assert.equal(ownAlbums.status, 200);
+    assert.ok(ownAlbums.body.albums.some(a => a.personal && String(a.personal_id) === String(albumId)));
+    for (const [path, viewer] of [[memberships + "?public=1", player], [memberships, other]]) {
+      const result = await request(path, viewer);
+      assert.equal(result.status, 200);
+      assert.ok(!result.body.albums.some(a => a.personal));
+    }
     const albums = await request("/api/collect/albums", player);
     assert.ok(albums.body.albums.length >= 100);
     assert.ok(albums.body.badges.some((b) => b.earned));
@@ -894,6 +908,8 @@ test(
       page.on("console", (message) => {
         if (message.type() === "error") console.log("BROWSER", message.text());
       });
+      // Keep local artwork and API requests real. Remote fonts can stall screenshots.
+      await page.route("https://fonts.googleapis.com/**", route => route.abort());
       await page.route("**/src/public/js/runtime-config.js", (route) =>
         route.fulfill({
           contentType: "application/javascript",
@@ -913,17 +929,23 @@ test(
       page.setDefaultTimeout(15000);
       fs.mkdirSync("/tmp/parici-collect-review", { recursive: true });
       async function selectArtwork(card) {
-        const response = page.waitForResponse((r) => {
-          const url = new URL(r.url());
-          return (
-            url.pathname === "/api/collect/collection/page" &&
-            url.searchParams.get("family") === card.family &&
-            url.searchParams.get("search") === card.name
-          );
-        });
+        await page
+          .getByRole("button", { name: "Filtres", exact: true })
+          .click();
         await page.locator("#collect-filter-family").selectOption(card.family);
-        await page.locator("#collect-search").fill(card.name);
-        await (await response).finished();
+        await page.locator(".approved-filter-dialog button").first().click();
+        const [response] = await Promise.all([
+          page.waitForResponse((r) => {
+            const url = new URL(r.url());
+            return (
+              url.pathname === "/api/collect/collection/page" &&
+              url.searchParams.get("family") === card.family &&
+              url.searchParams.get("search") === card.name
+            );
+          }),
+          page.locator("#collect-search").fill(card.name),
+        ]);
+        await response.finished();
         await page.evaluate(
           () =>
             new Promise((resolve) =>
@@ -1202,18 +1224,17 @@ test(
       await page.locator("#collect-next").waitFor({ state: "visible" });
       await page.locator("#collect-next").click();
       await page.locator("body.collect-session-active").waitFor();
-      await page.locator("#collect-exit").click();
+      await page.locator("#approved-map-menu").click();
+      await page.locator('.approved-game-menu a[data-approved-view="home"]').click();
       await page.locator("nav.site-nav").waitFor({ state: "visible" });
-      await page.locator('[data-panel="collection"]').click();
+      await page.locator('nav.site-nav a[href*="panel=collection"]').click();
       await page.locator(".collect-tile").first().waitFor();
       await page.screenshot({
         path: "/tmp/parici-collect-review/collection-mobile.png",
         fullPage: true,
       });
       await page.locator('[data-panel="community"]').click();
-      await page
-        .locator('[data-community-tab="social"]')
-        .waitFor({ state: "visible" });
+      await page.locator("#collect-social-space").waitFor({ state: "visible" });
       await page
         .locator("#collect-settings")
         .evaluate((el) => (el.open = true));
@@ -1230,7 +1251,7 @@ test(
           .status,
         404,
       );
-      await page.locator('[data-community-tab="social"]').click();
+      await page.locator("#collect-social-space").waitFor({ state: "visible" });
       await page.screenshot({
         path: "/tmp/parici-collect-review/social-mobile.png",
         fullPage: true,

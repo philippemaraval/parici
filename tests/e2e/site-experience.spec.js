@@ -244,7 +244,15 @@ for (const mode of ["classique", "chrono", "marathon", "lecture"]) {
       await page.locator("#restart-btn").click();
     }
     await expect(page.locator("body")).not.toHaveClass(/session-running/);
-    await expect(page.locator(".approved-modify")).toBeVisible();
+    if (mode === "lecture") {
+      await expect(page.locator(".approved-modify")).toBeVisible();
+    } else {
+      await page
+        .getByRole("button", { name: "Modifier la partie", exact: true })
+        .click();
+      await expect(page.locator(".approved-setup-dialog")).toBeVisible();
+      await page.keyboard.press("Escape");
+    }
     await expect(page.locator(".site-nav")).toBeVisible();
   });
 }

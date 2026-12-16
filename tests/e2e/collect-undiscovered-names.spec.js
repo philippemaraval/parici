@@ -52,7 +52,9 @@ test("unowned cards retain their name and number, including search and fragments
     await route.fulfill({ json });
   });
   await page.goto("/collect.html?panel=collection");
+  await page.getByRole("button", { name: "Filtres", exact: true }).click();
   await page.locator("#collect-filter-owned").selectOption("");
+  await page.locator(".approved-filter-dialog button").first().click();
   const hidden = page.locator(".collect-tile--hidden");
   await expect(hidden).toContainText("Rue de Bretagne");
   await expect(hidden).toContainText("R-0042");

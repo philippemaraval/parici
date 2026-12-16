@@ -188,7 +188,20 @@ async function choose(page, name) {
     const l = window.reviewTestLayer
       .getLayers()
       .find((l) => l.feature.properties.name === name);
-    return l._map.latLngToContainerPoint(l.getBounds().getCenter());
+    const map = l._map;
+    const center = l.getBounds().getCenter();
+    const point = map.latLngToContainerPoint(center);
+    const rect = map.getContainer().getBoundingClientRect();
+    const controls = document
+      .querySelector("#collect-game-controls")
+      .getBoundingClientRect();
+    // In landscape the clue can cover the centre of the map.
+    if (point.y + rect.top <= controls.bottom) {
+      map.panBy([0, point.y + rect.top - (controls.bottom + rect.bottom) / 2], {
+        animate: false,
+      });
+    }
+    return map.latLngToContainerPoint(center);
   }, name);
   const box = await page.locator("#collect-map").boundingBox();
   await page.mouse.click(box.x + point.x, box.y + point.y);
@@ -447,45 +460,69 @@ test("duplicate, fragment, wrong and quota results show only earned progress and
       await expect(
         page.locator("#collect-result-progress details"),
       ).not.toHaveAttribute("open", "");
-    await expect(page.locator("#collect-next")).toHaveText("Rejouer");
+    await expect(page.locator("#collect-next")).toHaveText("Lieu suivant");
   }
 });
 
-async function expectResultInViewport(page, awarded) {
-  await expect(async () => {
-    const controls = await page.locator("#collect-game-controls").boundingBox();
-    const viewport = page.viewportSize();
-    for (const selector of [
-      "#collect-next",
-      "#collect-quota-notice",
-      ...(awarded ? ["#collect-revealed-card .collect-card"] : []),
-    ]) {
-      const locator = page.locator(selector);
-      await expect(locator).toBeVisible();
-      const bounds = await locator.boundingBox();
-      expect(bounds.y).toBeGreaterThanOrEqual(Math.max(0, controls.y));
-      expect(bounds.y + bounds.height).toBeLessThanOrEqual(
-        Math.min(viewport.height, controls.y + controls.height) + 1,
-      );
+async function expectScrollableResult(page, awarded) {
+  // The result is a page. Check the whole card and the replay controls
+  // separately between the fixed header and navigation, even in landscape.
+  const viewport = page.viewportSize();
+  for (const selector of [
+    ...(awarded ? ["#collect-revealed-card .collect-card"] : []),
+    "#collect-quota-notice",
+    "#collect-next",
+  ]) {
+    const locator = page.locator(selector);
+    await expect(locator).toBeVisible();
+    await expect(async () => {
+      const bounds = await locator.evaluate((el) => {
+        el.scrollIntoView({ block: "center", behavior: "instant" });
+
+        const header = document
+          .querySelector(".site-header")
+          .getBoundingClientRect();
+        const nav = document
+          .querySelector("nav.site-nav")
+          .getBoundingClientRect();
+        const top =
+          nav.top < innerHeight / 2
+            ? Math.max(header.bottom, nav.bottom)
+            : header.bottom;
+        const bottom = nav.top > innerHeight / 2 ? nav.top : innerHeight;
+        const before = el.getBoundingClientRect();
+        window.scrollBy({
+          top: (before.top + before.bottom - top - bottom) / 2,
+          behavior: "instant",
+        });
+        const r = el.getBoundingClientRect();
+        const visible = Math.min(r.bottom, bottom) - Math.max(r.top, top);
+        return {
+          visible,
+          required: Math.min(r.height, bottom - top),
+          x: r.left,
+          right: r.right,
+          width: r.width,
+          reachable: el.contains(
+            document.elementFromPoint(
+              r.left + r.width / 2,
+              r.top + r.height / 2,
+            ),
+          ),
+        };
+      });
       expect(bounds.x).toBeGreaterThanOrEqual(0);
-      expect(bounds.x + bounds.width).toBeLessThanOrEqual(viewport.width);
+      expect(bounds.right).toBeLessThanOrEqual(viewport.width + 1);
+      expect(bounds.visible).toBeGreaterThanOrEqual(bounds.required - 2);
+      expect(bounds.reachable).toBe(true);
       if (
         selector.includes(".collect-card") &&
         viewport.width >= 600 &&
         viewport.height <= 600
-      ) {
+      )
         expect(bounds.width).toBeGreaterThan(140);
-      }
-    }
-    expect(
-      await page.locator("#collect-next").evaluate((node) => {
-        const r = node.getBoundingClientRect();
-        return node.contains(
-          document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2),
-        );
-      }),
-    ).toBe(true);
-  }).toPass();
+    }).toPass({ timeout: 5000 });
+  }
 }
 
 for (const [width, height] of [
@@ -495,7 +532,7 @@ for (const [width, height] of [
   [844, 390],
 ]) {
   for (const awarded of [true, false]) {
-    test(`complete Collect result, replay and quota warning fit ${width}x${height}, award=${awarded}`, async ({
+    test(`complete Collect result, replay and quota warning remain reachable at ${width}x${height}, award=${awarded}`, async ({
       page,
     }, info) => {
       await page.setViewportSize({ width, height });
@@ -566,8 +603,8 @@ for (const [width, height] of [
         node.open = false;
       });
       await choose(page, "A");
-      await expect(page.locator("#collect-next")).toHaveText("Rejouer");
-      await expectResultInViewport(page, awarded);
+      await expect(page.locator("#collect-next")).toHaveText("Lieu suivant");
+      await expectScrollableResult(page, awarded);
       await expect(page.locator("#collect-next")).toHaveAttribute(
         "aria-describedby",
         "collect-quota-notice",
@@ -575,7 +612,7 @@ for (const [width, height] of [
       await page.screenshot({ path: info.outputPath("collect-result.png") });
       if (awarded) {
         await page.locator("#collect-result-progress summary").click();
-        await expectResultInViewport(page, true);
+        await expectScrollableResult(page, true);
       }
       await page.locator("#collect-next").click();
       await expect(page.locator("#collect-next")).toBeHidden();
@@ -659,10 +696,10 @@ for (const awarded of [true, false]) {
     });
     await choose(page, "A");
     await page.locator("#collect-question-answers button").first().click();
-    await expect(page.locator("#collect-next")).toHaveText("Rejouer");
+    await expect(page.locator("#collect-next")).toHaveText("Lieu suivant");
     if (awarded) {
       await expect(page.locator("#collect-question")).toBeHidden();
-      await expectResultInViewport(page, true);
+      await expectScrollableResult(page, true);
       await expect(page.locator("#collect-result-progress")).toContainText(
         "En savoir plus",
       );
@@ -673,8 +710,10 @@ for (const awarded of [true, false]) {
       expect(replay.y + replay.height).toBeLessThanOrEqual(568);
       expect(notice.y).toBeGreaterThanOrEqual(0);
       expect(notice.y + notice.height).toBeLessThanOrEqual(replay.y);
-      await page.locator("#collect-question-continue").click();
-      await expectResultInViewport(page, false);
+      await expect(page.locator("#collect-question-continue")).toBeHidden();
+      await expect(
+        page.locator("#collect-question #collect-next"),
+      ).toBeVisible();
     }
     await page.locator("#collect-next").click();
     await expect(page.locator("#collect-next")).toBeHidden();

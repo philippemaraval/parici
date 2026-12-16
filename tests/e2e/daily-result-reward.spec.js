@@ -75,7 +75,7 @@ for (const success of [true, false]) {
     }
     await expect(panel.locator("#daily-share-image")).toHaveCSS(
       "color",
-      "rgb(255, 255, 255)",
+      "rgb(18, 41, 122)",
     );
     await panel.locator("#daily-share-text").click();
     await panel.locator("#daily-share-image").click();
@@ -153,8 +153,8 @@ test("a completed Daily restores its reward on a fresh browser with no local gue
   await expect(page.locator(".daily-card-reward")).toContainText(
     "Rue de Bretagne",
   );
-  await expect(page.locator(".daily-result--success")).toContainText(
-    "2 essais",
-  );
+  await expect(
+    page.locator("#daily-result-panel .approved-result-status"),
+  ).toContainText("Réussi · 2/7 essais");
   await expect(page.locator(".daily-share-btn")).toHaveCount(2);
 });

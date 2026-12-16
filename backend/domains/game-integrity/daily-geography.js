@@ -1,18 +1,18 @@
 "use strict";
 const crypto = require("node:crypto");
 const repairs = require("../../../data/daily_target_repairs_paris.json");
-const revision = crypto
-  .createHash("sha256")
-  .update(JSON.stringify(repairs))
-  .digest("hex");
-async function applyDailyGeographyRepairs(client) {
+const digest = (targets) =>
+  crypto.createHash("sha256").update(JSON.stringify(targets)).digest("hex");
+const revision = digest(repairs);
+async function applyDailyGeographyRepairs(client, targets = repairs) {
+  const targetRevision = targets === repairs ? revision : digest(targets);
   const marker = (
     await client.query(
       "SELECT value_text FROM app_settings WHERE key='parici_daily_geography_revision'",
     )
   ).rows[0];
-  if (marker?.value_text === revision) return;
-  for (const repair of repairs)
+  if (marker?.value_text === targetRevision) return;
+  for (const repair of targets)
     await client.query(
       `UPDATE daily_targets t SET street_name=$2,arrondissement=$3,coordinates_json=$4,geometry_json=NULL
     WHERE t.date=$1 AND t.date>to_char(NOW() AT TIME ZONE 'Europe/Paris','YYYY-MM-DD')
@@ -30,7 +30,7 @@ async function applyDailyGeographyRepairs(client) {
     );
   await client.query(
     "INSERT INTO app_settings(key,value_text) VALUES('parici_daily_geography_revision',$1) ON CONFLICT(key) DO UPDATE SET value_text=EXCLUDED.value_text,updated_at=NOW()",
-    [revision],
+    [targetRevision],
   );
 }
 module.exports = { applyDailyGeographyRepairs, revision };

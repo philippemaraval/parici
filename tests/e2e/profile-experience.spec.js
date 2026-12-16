@@ -73,10 +73,11 @@ test("profile groups game summaries before clearly expandable details", async ({
   await page
     .locator("#sidebar")
     .evaluate((element) => (element.scrollTop = 500));
-  await expect(page.locator("nav.site-nav")).toHaveClass(/is-stuck/);
+  await expect(page.locator("nav.site-nav")).toHaveCSS("position", "fixed");
   const navigationBounds = await page.locator("nav.site-nav").boundingBox();
-  expect(navigationBounds.y).toBeGreaterThanOrEqual(0);
-  await expect(page.locator(".site-footer__share")).toHaveText(
+  expect(navigationBounds.y + navigationBounds.height).toBeCloseTo(844, 0);
+  await page.locator("#site-menu-toggle").click();
+  await expect(page.locator(".approved-about button")).toHaveText(
     "Partager Parici",
   );
 });
@@ -90,7 +91,8 @@ for (const route of ["/collect.html", "/explorer.html"])
       window.scrollTo(0, 700);
     });
     const nav = page.locator("nav.site-nav");
-    await expect(nav).toHaveClass(/is-stuck/);
+    await expect(nav).toHaveCSS("position", "fixed");
     await expect(nav).not.toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
-    expect((await nav.boundingBox()).y).toBeGreaterThanOrEqual(0);
+    const rect = await nav.boundingBox();
+    expect(rect.y + rect.height).toBeCloseTo(844, 0);
   });

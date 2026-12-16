@@ -165,6 +165,8 @@ test("personal albums share the same single target and errors preserve the confi
   await expect(page.locator("#collect-target-name")).toContainText(
     "Mes balades",
   );
+  await page.locator("#personal-album-close").click();
+  await page.locator('[data-album="streets"]').click();
   state.fail();
   await page.locator('[data-target-album="streets"]').first().click();
   await expect(page.locator("#collect-goal-status")).toContainText(
@@ -180,10 +182,11 @@ test("completion refresh automatically removes the target", async ({
 }) => {
   const state = await setup(page);
   await page.goto("/collect.html?panel=albums");
+  await page.locator('[data-album="streets"]').click();
   await page.locator('[data-target-album="streets"]').first().click();
   await expect(page.locator("#collect-target-summary")).toBeVisible();
   state.complete();
-  await page.locator('[data-panel="play"]').click();
+  await page.locator("nav.site-nav [data-collection-nav]").click();
   await page.locator('[data-panel="albums"]').click();
   await expect(page.locator("#collect-target-summary")).toBeHidden();
 });

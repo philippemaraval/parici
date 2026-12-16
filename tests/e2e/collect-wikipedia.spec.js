@@ -82,7 +82,9 @@ test("Collect place sheets show the checked article and omit unverified names", 
           contentType: "image/png",
         });
     } else await expect(link).toHaveCount(0);
-    await dialog.getByRole("button", { name: "Fermer", exact: true }).click();
+    await dialog
+      .getByRole("button", { name: "Fermer la fiche", exact: true })
+      .click();
     await expect(dialog).not.toBeVisible();
   }
 });

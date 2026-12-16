@@ -12,7 +12,7 @@ test("accueil compact, illustrations et commandes cohérentes sans signature", a
   await expect(page.locator(".mobile-mode-card__icon img")).toHaveCount(3);
   await expect(
     page.locator(".mobile-mode-card--collect a, a.mobile-mode-card--collect"),
-  ).toHaveAttribute("href", "/collect.html");
+  ).toHaveAttribute("href", "/collect.html?play=1");
   await expect(page.locator(".mobile-mode-card--camino img")).toHaveAttribute(
     "src",
     /home-route.svg$/,
@@ -83,9 +83,9 @@ test("profil, récompenses et carte parisienne interactive", async ({
   await page.locator("#auth-password").fill("mot-de-passe-solide");
   await page.locator("#login-btn").click();
   await expect(page.locator(".profile-name")).toHaveText("JoueurE2E");
-  await expect(page.locator(".profile-stats-grid .profile-stat")).toHaveCount(
-    3,
-  );
+  await expect(
+    page.locator(".profile-general-summary .profile-daily-metrics > span"),
+  ).toHaveCount(3);
   await expect(page.locator(".profile-avatar img")).toHaveAttribute(
     "src",
     /rocket.svg$/,
@@ -96,7 +96,7 @@ test("profil, récompenses et carte parisienne interactive", async ({
   await page.locator("#avatar-modal-close").click();
   await page.getByText("Statistiques et progression", { exact: true }).click();
   await page
-    .getByText("Votre aisance par arrondissement", { exact: true })
+    .getByText("Ton aisance par arrondissement", { exact: true })
     .click();
   await expect(page.locator(".profile-heatmap path")).toHaveCount(20);
   const area = page.locator(
@@ -143,10 +143,13 @@ test("classement illustré, joueur surligné et export PNG", async ({ page }) =>
     Object.defineProperty(navigator, "clipboard", { value: undefined });
     Object.defineProperty(navigator, "canShare", { value: undefined });
   });
-  await page.goto("/?view=daily");
+  await page.goto("/");
+  await page.locator(".approved-home-rankings").click();
+  await page.locator("#approved-ranking-activity").selectOption("daily");
+  await page.locator("#approved-ranking-period").selectOption("other");
   await expect(page.locator(".weekly-share-buttons")).toBeVisible();
   const current = page.locator(
-    ".weekly-daily-leaderboard .leaderboard-current-player",
+    ".approved-rankings-dialog .weekly-daily-leaderboard .leaderboard-current-player",
   );
   await expect(current.locator(".leaderboard-avatar img")).toHaveAttribute(
     "src",

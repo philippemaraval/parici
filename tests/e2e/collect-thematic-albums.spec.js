@@ -108,19 +108,14 @@ test("the 30 Paris thematic albums can be browsed, targeted and mapped on deskto
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
   await page.goto("/collect.html?panel=albums&e2eMap=1");
-  await page.locator("#collect-album-family").selectOption("thematic");
   const tiles = page.locator("#collect-album-grid > article");
   const featured = tiles.filter({
     has: page.getByText(museum.name, { exact: true }),
   });
   await expect(tiles).toHaveCount(30);
-  await expect(tiles.first().locator("strong")).toHaveText(definitions[0].name);
-  await expect(tiles.last().locator("strong")).toHaveText(
-    definitions.at(-1).name,
+  const counts = await tiles.evaluateAll((nodes) =>
+    nodes.map((n) => n.dataset.album),
   );
-  const counts = await tiles
-    .locator("[data-album]")
-    .evaluateAll((nodes) => nodes.map((n) => n.dataset.album));
   expect(counts).toEqual(
     [...albums]
       .sort(
@@ -133,17 +128,17 @@ test("the 30 Paris thematic albums can be browsed, targeted and mapped on deskto
   await expect(featured.locator(".collect-album-description")).toHaveText(
     museum.description,
   );
+  const actions = page.locator("#collect-album-target-action");
+  await featured.click();
   for (const mode of ["revision", "errors"])
-    await expect(
-      featured.locator(`[data-review-mode="${mode}"]`),
-    ).toBeEnabled();
-  await featured.locator("[data-target-album]").click();
-  await expect(featured.locator("[data-target-album]")).toHaveText(
+    await expect(actions.locator(`[data-review-mode="${mode}"]`)).toBeEnabled();
+  await actions.locator("[data-target-album]").click();
+  await expect(actions.locator("[data-target-album]")).toHaveText(
     "Album ciblé",
   );
   await expect(page.locator("#collect-target-summary")).toContainText("20 %");
   expect(goal.slug).toBe(museum.slug);
-  await featured.locator("[data-album]").click();
+  await actions.locator("[data-open-album-map]").click();
   await expect(page.locator("#collect-album-title")).toHaveText(museum.name);
   await expect(page.locator("#collect-album-map-note")).toContainText(
     "1 / 2 lieux possédés",
@@ -166,7 +161,7 @@ test("the 30 Paris thematic albums can be browsed, targeted and mapped on deskto
         () => document.documentElement.scrollWidth <= innerWidth,
       ),
     ).toBe(true);
-    await expect(featured.locator("[data-target-album]")).toBeVisible();
+    await expect(featured).toBeVisible();
   }
   await page.setViewportSize(
     info.project.name === "mobile-chromium"
@@ -179,8 +174,8 @@ test("the 30 Paris thematic albums can be browsed, targeted and mapped on deskto
     fullPage: false,
   });
   await page.reload();
-  await page.locator("#collect-album-family").selectOption("thematic");
-  await expect(featured.locator("[data-target-album]")).toHaveText(
+  await featured.click();
+  await expect(actions.locator("[data-target-album]")).toHaveText(
     "Album ciblé",
   );
   expect(errors).toEqual([]);

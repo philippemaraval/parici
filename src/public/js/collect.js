@@ -370,7 +370,6 @@ import { renderFragmentMosaic } from "./collect-fragment-view.js";
     if(featureLayer&&loadedFamily===family&&['street','district'].includes(family)){
       paintedLayers.forEach(layer=>{delete layer.__caminoLockedStyle;featureLayer.resetStyle(layer);if(layer.getTooltip?.()?.options.permanent)layer.unbindTooltip();});
       paintedLayers.clear();
-      featureLayer.eachLayer(layer=>{featureLayer.resetStyle(layer);if(layer.getTooltip?.()?.options.permanent)layer.unbindTooltip();});
       if(family==='street')map.setView([48.8566, 2.3522],13,{animate:false});
       else map.fitBounds(featureLayer.getBounds(),{padding:[18,18],maxZoom:13,animate:false});
       map.invalidateSize();return;
@@ -625,7 +624,7 @@ import { renderFragmentMosaic } from "./collect-fragment-view.js";
     if(selectionMarker){map.removeLayer(selectionMarker);selectionMarker=null;}
     const targetId=result.card.sourceEntityId || game.card.name;
     const targets=[];
-    featureLayer?.eachLayer(item=>{if(!visibleLayer(item)||!item.setStyle)return;const id=featureAnswer(game.card.family,item.feature);if(id===targetId){item.setStyle({color:UI_THEME.mapCorrect,weight:8,fillColor:UI_THEME.mapCorrect,fillOpacity:0.55,opacity:1});item.bringToFront?.();targets.push(item);}else if(id===selectedAnswer?.id)item.setStyle({color:UI_THEME.mapWrong,weight:7,fillColor:UI_THEME.mapWrong,opacity:1});});
+    featureLayer?.eachLayer(item=>{if(!visibleLayer(item)||!item.setStyle)return;const id=featureAnswer(game.card.family,item.feature);if(id===targetId||id===selectedAnswer?.id)paintedLayers.add(item);if(id===targetId){item.setStyle({color:UI_THEME.mapCorrect,weight:8,fillColor:UI_THEME.mapCorrect,fillOpacity:0.55,opacity:1});item.bringToFront?.();targets.push(item);}else if(id===selectedAnswer?.id)item.setStyle({color:UI_THEME.mapWrong,weight:7,fillColor:UI_THEME.mapWrong,opacity:1});});
     if(targets.length && !result.correct){const bounds=window.L.featureGroup(targets).getBounds();if(bounds.isValid())map.fitBounds(bounds,{paddingTopLeft:[24,isTouchDevice()?240:30],paddingBottomRight:[24,30],maxZoom:16});const label=document.createElement('span');label.innerHTML='Bonne réponse : '+cardNameHtml(game.card);targets[0].bindTooltip(label,{permanent:true}).openTooltip();}
     for (const badge of result.newBadges || []) els['collect-map-hint'].append(` · Badge : ${badge.name}`);
     const replay=document.querySelector(".collect-replay-controls");revealed.after(replay);mountResultShare(replay,result);document.getElementById("approved-result-share").after(document.getElementById("collect-result-progress"));
@@ -864,9 +863,9 @@ import { renderFragmentMosaic } from "./collect-fragment-view.js";
   }
   function cardWikipedia(card) {
     try {
-      const url = new URL(card.wikipedia_place_url);
+      const url = new URL(card.wikipedia_url);
       if (url.protocol !== 'https:' || !url.hostname.endsWith('.wikipedia.org') || !url.pathname.startsWith('/wiki/')) return '';
-      return `<a class="collect-wikipedia-link" data-wikipedia-kind="article" href="${escapeHtml(url.href)}" target="_blank" rel="noopener noreferrer">Article Wikipedia</a>`;
+      return `<a class="collect-wikipedia-link" data-wikipedia-kind="article" href="${escapeHtml(url.href)}" target="_blank" rel="noopener noreferrer">Lire l’article Wikipédia</a>`;
     } catch { return ''; }
   }
   function cardSources(card){
@@ -1299,7 +1298,7 @@ import { renderFragmentMosaic } from "./collect-fragment-view.js";
     if(!detailDialog.open){detailOpener=button;detailScroll=window.scrollY;history.pushState({...history.state,caminoCardSheet:true},'',location.href);detailDialog.showModal();}
     try {
       const path=publicView?`/api/collect/profiles/${encodeURIComponent(publicProfileName)}/cards/${button.dataset.cardId}`:`/api/collect/cards/${button.dataset.cardId}`;
-      const card=!publicView && String(recentlyAwardedDetail?.id)===button.dataset.cardId && recentlyAwardedDetail.wikipedia_place_url!==undefined
+      const card=!publicView && String(recentlyAwardedDetail?.id)===button.dataset.cardId && recentlyAwardedDetail.wikipedia_url!==undefined
         ? recentlyAwardedDetail
         : await request(path);
       if(current!==detailRequest)return;

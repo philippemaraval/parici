@@ -1,6 +1,6 @@
 const { test, expect } = require("@playwright/test");
 
-test("compact albums keep review buttons on one line and show several albums per mobile viewport", async ({
+test("compact albums keep review actions accessible and show several albums per mobile viewport", async ({
   page,
 }, info) => {
   test.setTimeout(60000);
@@ -84,12 +84,12 @@ test("compact albums keep review buttons on one line and show several albums per
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
   await page.goto("/collect.html?panel=albums&e2eMap=1");
-  await page.locator("#collect-album-family").selectOption("thematic");
   const tiles = page.locator("#collect-album-grid > article");
   await expect(tiles).toHaveCount(6);
-  await expect(
-    tiles.nth(1).locator('[data-review-mode="errors"]'),
-  ).toBeDisabled();
+  const actions = page.locator("#collect-album-target-action");
+  await tiles.nth(1).click();
+  await expect(actions.locator('[data-review-mode="errors"]')).toBeDisabled();
+  await page.locator("#collect-album-close").click();
   const measurements = [];
   for (const viewport of [
     { width: 320, height: 568 },
@@ -103,7 +103,6 @@ test("compact albums keep review buttons on one line and show several albums per
       height: viewport.height,
     });
     await page.reload();
-    await page.locator("#collect-album-family").selectOption("thematic");
     await expect(tiles).toHaveCount(6);
     await page.evaluate(() => document.fonts.ready);
     if (viewport.wideFont)
@@ -112,30 +111,32 @@ test("compact albums keep review buttons on one line and show several albums per
           ".collect-album-summary, .collect-album-summary * { font-family: Verdana, sans-serif !important; }",
       });
     const layout = await tiles.evaluateAll((nodes) =>
-      nodes.map((node) => {
-        const buttons = [
-          ...node.querySelectorAll(".collect-review-actions button"),
-        ];
-        const bounds = buttons.map((button) => button.getBoundingClientRect());
-        return {
-          height: node.getBoundingClientRect().height,
-          aligned: Math.abs(bounds[0].top - bounds[1].top) < 1,
-          clipped: buttons.some(
-            (button) => button.scrollWidth > button.clientWidth,
-          ),
-          buttonHeight: Math.max(...bounds.map((rect) => rect.height)),
-        };
-      }),
+      nodes.map((node) => ({
+        height: node.getBoundingClientRect().height,
+        clipped: node.scrollWidth > node.clientWidth + 1,
+      })),
     );
     for (const tile of layout) {
-      expect(tile.aligned).toBe(true);
       expect(tile.clipped, JSON.stringify({ viewport, tile })).toBe(false);
-      expect(tile.buttonHeight).toBeLessThanOrEqual(34);
       expect(
         tile.height,
         JSON.stringify({ viewport, tile }),
       ).toBeLessThanOrEqual(200);
     }
+    await tiles.first().click();
+    const reviews = actions.locator("[data-review-mode]");
+    await expect(reviews).toHaveCount(2);
+    for (const button of await reviews.all()) {
+      await expect(button).toBeVisible();
+      expect(
+        await button.evaluate(
+          (b) =>
+            b.scrollWidth <= b.clientWidth + 1 &&
+            b.scrollHeight <= b.clientHeight + 1,
+        ),
+      ).toBe(true);
+    }
+    await page.locator("#collect-album-close").click();
     expect(
       await page.evaluate(
         () => document.documentElement.scrollWidth <= innerWidth,
@@ -165,14 +166,15 @@ test("compact albums keep review buttons on one line and show several albums per
         path: info.outputPath(`albums-${viewport.width}.png`),
       });
   }
-  await tiles.first().locator("[data-target-album]").click();
-  await expect(tiles.first().locator("[data-target-album]")).toHaveText(
+  await tiles.first().click();
+  await actions.locator("[data-target-album]").click();
+  await expect(actions.locator("[data-target-album]")).toHaveText(
     "Album ciblé",
   );
   expect(goal.slug).toBe(albums[0].slug);
   await page.reload();
-  await page.locator("#collect-album-family").selectOption("thematic");
-  await expect(tiles.first().locator("[data-target-album]")).toHaveText(
+  await tiles.first().click();
+  await expect(actions.locator("[data-target-album]")).toHaveText(
     "Album ciblé",
   );
   expect(errors).toEqual([]);

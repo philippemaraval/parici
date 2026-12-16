@@ -462,8 +462,12 @@ test(
       await page.locator("#explorer-start-btn").waitFor({ state: "visible" });
       assert.equal(await page.locator("#explorer-total").innerText(), "12");
       assert.equal(
+        await page.locator("#approved-explorer-link").isVisible(),
+        false,
+      );
+      assert.equal(
         await page
-          .locator('a[href*="explorer.html"]')
+          .locator('a[href*="explorer.html"]:not(#approved-explorer-link)')
           .count(),
         0,
       );

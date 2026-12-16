@@ -192,6 +192,8 @@ async function choose(page, name) {
     const l = window.reviewTestLayer
       .getLayers()
       .find((l) => l.feature.properties.name === name);
+    // Review keeps the map position after showing the previous correction.
+    l._map.setView(l.getBounds().getCenter(), 13, { animate: false });
     return l._map.latLngToContainerPoint(l.getBounds().getCenter());
   }, name);
   const box = await page.locator("#collect-map").boundingBox();
@@ -263,14 +265,19 @@ test("errors and personal album buttons use the selected perimeter", async ({
 }) => {
   const state = await setup(page);
   await page.goto("/collect.html?panel=albums&e2eMap=1");
+  await page.locator('[data-album="streets"]').click();
   await page
-    .locator('#collect-album-grid [data-review-mode="errors"]')
+    .locator('#collect-album-target-action [data-review-mode="errors"]')
     .first()
     .click();
   await expect(page.locator("#collect-review-progress")).toContainText(
     "Revoir mes erreurs",
   );
-  await page.locator("#collect-exit").click();
+  await page.locator("#approved-map-menu").click();
+  await page
+    .locator('.approved-game-menu a[data-approved-view="home"]')
+    .click();
+  await page.locator("nav.site-nav [data-collection-nav]").click();
   await page.locator('[data-panel="albums"]').click();
   await page.locator('[data-personal-album="7"]').click();
   await page
@@ -291,10 +298,11 @@ test("no errors state stays visible and layouts fit small screens", async ({
 }, info) => {
   await setup(page, { errors: 0 });
   await page.goto("/collect.html?panel=albums&e2eMap=1");
+  await page.locator('[data-album="streets"]').click();
   const button = page
-    .locator('#collect-album-grid [data-review-mode="errors"]')
+    .locator('#collect-album-target-action [data-review-mode="errors"]')
     .first();
-  await expect(button).toHaveText("Aucune erreur");
+  await expect(button).toHaveText("Aucune erreur à revoir");
   await expect(button).toBeDisabled();
   for (const width of [320, 390, 1440]) {
     await page.setViewportSize({ width, height: 900 });
@@ -305,7 +313,7 @@ test("no errors state stays visible and layouts fit small screens", async ({
     ).toBe(true);
     expect(
       await page
-        .locator(".collect-album-summary button")
+        .locator("#collect-album-target-action button")
         .evaluateAll((buttons) =>
           buttons.every((b) => b.scrollWidth <= b.clientWidth),
         ),

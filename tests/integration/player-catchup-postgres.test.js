@@ -413,7 +413,7 @@ test(
           await page.locator("#skip-btn").click();
         await page
           .locator("#summary .summary-save-status")
-          .filter({ hasText: "points enregistrés" })
+          .filter({ hasText: "Résultat enregistré." })
           .waitFor();
         assert.deepEqual(
           errors.filter(

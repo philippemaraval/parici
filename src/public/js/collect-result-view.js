@@ -12,7 +12,7 @@ export function renderResultProgress(root, result) {
     : result.correct ? "Lieu retrouvé" : "Un lieu à revoir";
   let body = awarded ? `<p>${escape(result.card?.name)} · ${escape(result.card?.rarityLabel)}</p>`
     : fragments ? `<p>${fragments.earned ? `Encore ${Math.max(0,fragments.required-fragments.count)} fragment${fragments.required-fragments.count>1?'s':''} pour assembler cette carte.` : `Fragments conservés : ${fragments.count}/${fragments.required}.`}</p>`
-    : `<p>${result.rewardBlockedReason === 'quota' && result.correct ? 'Aucune carte gagnée.' : result.rewardBlockedReason === 'archived' ? 'Cette carte n’est plus disponible.' : 'Aucune carte ni aucun fragment gagné.'}</p>`;
+    : `<p>${result.rewardBlockedReason === 'quota' && result.correct ? 'Quota atteint · Aucune carte gagnée.' : result.rewardBlockedReason === 'archived' ? 'Cette carte n’est plus disponible.' : 'Aucune carte ni aucun fragment gagné.'}</p>`;
   if (awarded && fragments?.earned) body+=`<p>+${fragments.earned} fragment · ${fragments.count}/${fragments.required} · Carte assemblée</p>`;
   if (progress?.collection) {
     const c=progress.collection;

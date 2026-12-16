@@ -694,6 +694,18 @@ module.exports = function registerCollect({
     return payload;
   }
   app.get(
+    "/api/collect/cards/:cardId/albums",
+    authenticateToken,
+    asyncHandler(async (req, res) => {
+      if (!/^\d{1,18}$/.test(req.params.cardId))
+        return res.status(400).json({ error: "Carte invalide" });
+      const albums = await personalAlbums.cardAlbums(
+        db.pool, req.user.id, req.params.cardId, { includePersonal: req.query.public !== "1" },
+      );
+      return res.json({ albums });
+    }),
+  );
+  app.get(
     "/api/collect/personal-albums",
     authenticateToken,
     asyncHandler(async (req, res) =>

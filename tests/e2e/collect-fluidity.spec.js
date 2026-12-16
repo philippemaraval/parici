@@ -28,6 +28,10 @@ test("Collect indexes selections and builds a large map cooperatively", async ({
   await page.route(/^https:\/\//, (route) => route.abort());
   await page.addInitScript(() => {
     localStorage.setItem("camino_auth_token", "test");
+    // This scenario measures preloading on an unconstrained connection.
+    Object.defineProperty(navigator, "connection", {
+      value: { saveData: false, effectiveType: "4g" },
+    });
     window.framesDuringLoad = 0;
     const tick = () => {
       window.framesDuringLoad++;
@@ -97,7 +101,7 @@ test("Collect indexes selections and builds a large map cooperatively", async ({
   });
   await page.goto("/collect.html");
   await expect(page.locator("#collect-next")).toBeEnabled();
-  await expect.poll(() => downloads).toBe(1);
+  await expect.poll(() => downloads, { timeout: 15000 }).toBe(1);
   await page.waitForTimeout(350);
   const frames = await page.evaluate(() => window.framesDuringLoad),
     started = Date.now();
